@@ -181,6 +181,7 @@ export async function applyInlineDirectiveOverrides(params: {
     directives.hasVerboseDirective ||
     directives.hasReasoningDirective ||
     directives.hasElevatedDirective ||
+    directives.hasChatModeDirective ||
     directives.hasExecDirective ||
     directives.hasModelDirective ||
     directives.hasQueueDirective ||
@@ -234,6 +235,7 @@ export async function applyInlineDirectiveOverrides(params: {
       currentVerboseLevel,
       currentReasoningLevel,
       currentElevatedLevel,
+      currentChatMode: sessionEntry.chatMode,
       messageProvider: ctx.Provider,
       surface: ctx.Surface,
       gatewayClientScopes: ctx.GatewayClientScopes,

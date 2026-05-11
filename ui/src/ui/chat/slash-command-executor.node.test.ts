@@ -612,6 +612,55 @@ describe("executeSlashCommand directives", () => {
       fastMode: true,
     });
   });
+
+  it("reports the current chat mode for bare /grill-me", async () => {
+    const request = vi.fn(async (method: string, _payload?: unknown) => {
+      if (method === "sessions.list") {
+        return {
+          sessions: [row("agent:main:main", { chatMode: "grill-me" })],
+        };
+      }
+      throw new Error(`unexpected method: ${method}`);
+    });
+
+    const result = await executeSlashCommand(
+      { request } as unknown as GatewayBrowserClient,
+      "agent:main:main",
+      "grill-me",
+      "",
+    );
+
+    expect(result.content).toBe("Current chat mode: grill-me.\nOptions: status, on, off.");
+    expect(request).toHaveBeenNthCalledWith(1, "sessions.list", {});
+  });
+
+  it("patches chat mode for /grill-me on and off", async () => {
+    const request = vi.fn().mockResolvedValue({ ok: true });
+
+    const enabled = await executeSlashCommand(
+      { request } as unknown as GatewayBrowserClient,
+      "agent:main:main",
+      "grill-me",
+      "on",
+    );
+    const disabled = await executeSlashCommand(
+      { request } as unknown as GatewayBrowserClient,
+      "agent:main:main",
+      "grill-me",
+      "off",
+    );
+
+    expect(enabled.content).toBe("Grill-me mode enabled.");
+    expect(disabled.content).toBe("Chat mode reset.");
+    expect(request).toHaveBeenNthCalledWith(1, "sessions.patch", {
+      key: "agent:main:main",
+      chatMode: "grill-me",
+    });
+    expect(request).toHaveBeenNthCalledWith(2, "sessions.patch", {
+      key: "agent:main:main",
+      chatMode: null,
+    });
+  });
 });
 
 describe("executeSlashCommand /steer (soft inject)", () => {

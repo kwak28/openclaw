@@ -31,6 +31,17 @@ describe("parseSlashCommand", () => {
     });
   });
 
+  it("parses grill-me commands and aliases", () => {
+    expect(parseSlashCommand("/grill-me:on")).toMatchObject({
+      command: { key: "grill-me", name: "grill-me", executeLocal: true },
+      args: "on",
+    });
+    expect(parseSlashCommand("/grill off")).toMatchObject({
+      command: { key: "grill-me" },
+      args: "off",
+    });
+  });
+
   it("keeps /status on the agent path", () => {
     const status = SLASH_COMMANDS.find((entry) => entry.name === "status");
     expect(status?.executeLocal).not.toBe(true);
@@ -79,6 +90,11 @@ describe("parseSlashCommand", () => {
     expect(SLASH_COMMANDS.find((entry) => entry.key === "think")).toMatchObject({
       name: "think",
       aliases: expect.arrayContaining(["thinking", "t"]),
+    });
+    expect(SLASH_COMMANDS.find((entry) => entry.key === "grill-me")).toMatchObject({
+      name: "grill-me",
+      aliases: ["grill", "grill_me"],
+      executeLocal: true,
     });
   });
 

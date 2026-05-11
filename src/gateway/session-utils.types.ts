@@ -44,6 +44,7 @@ export type GatewaySessionRow = {
   verboseLevel?: string;
   reasoningLevel?: string;
   elevatedLevel?: string;
+  chatMode?: SessionEntry["chatMode"];
   sendPolicy?: "allow" | "deny";
   inputTokens?: number;
   outputTokens?: number;

@@ -131,6 +131,15 @@ export async function persistInlineDirectives(params: {
         (directives.elevatedLevel !== prevElevatedLevel && directives.elevatedLevel !== undefined);
       updated = true;
     }
+    if (directives.hasChatModeDirective) {
+      if (directives.chatMode) {
+        sessionEntry.chatMode = directives.chatMode;
+        updated = true;
+      } else if (directives.chatModeClear) {
+        delete sessionEntry.chatMode;
+        updated = true;
+      }
+    }
     if (directives.hasExecDirective && directives.hasExecOptions && allowInternalExecPersistence) {
       if (directives.execHost) {
         sessionEntry.execHost = directives.execHost;

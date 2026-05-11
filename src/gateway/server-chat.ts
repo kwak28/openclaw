@@ -548,6 +548,7 @@ export function createAgentEventHandler({
       verboseLevel: row?.verboseLevel,
       reasoningLevel: row?.reasoningLevel,
       elevatedLevel: row?.elevatedLevel,
+      chatMode: row?.chatMode,
       sendPolicy: row?.sendPolicy,
       systemSent: row?.systemSent,
       inputTokens: row?.inputTokens,

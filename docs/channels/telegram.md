@@ -339,6 +339,47 @@ curl "https://api.telegram.org/bot<bot_token>/getUpdates"
     - custom commands are menu entries only; they do not auto-implement behavior
     - plugin/skill commands can still work when typed even if not shown in Telegram menu
 
+    ### Grill-me interview mode
+
+    Use `grill-me` when you want OpenClaw to pressure-test a decision through a focused interview loop. While the mode is active, each grilling reply states the current working assumption, recommends a default position with a brief reason, then asks exactly one focused question and ends with that question.
+
+    Telegram command forms:
+
+    - `/grill_me on <topic>` enables the mode and applies it to the same message. This is the primary Telegram command because native BotCommand names support `a-z`, `0-9`, and `_`, but not hyphens.
+    - `/grill_me status` reports whether the current Telegram session is in `grill-me` mode.
+    - `/grill_me off` clears the mode for the current Telegram session.
+    - `/grill on <topic>`, `/grill status`, and `/grill off` are short text aliases.
+    - `/grill-me ...` is the internal/web-style text alias. It can be typed as text where slash aliases are parsed, but it is not the recommended Telegram menu command.
+
+    Good fits:
+
+    - choosing between architecture, product, design, or rollout options
+    - making vague requirements concrete
+    - testing whether a plan has enough constraints to act on
+
+    Poor fits:
+
+    - broad code review
+    - implementation plans or code changes
+    - final summaries, unless you explicitly ask to leave the interview loop for that response
+
+    Example Telegram conversation:
+
+```text
+You: /grill_me on 새 결제 API를 REST로 갈지 GraphQL로 갈지 결정하고 싶어
+OpenClaw: 현재 가정은 결제 API의 1차 사용자가 내부 서비스와 파트너 연동이라는 것입니다. 기본값은 REST입니다. 결제 도메인은 감사, 재시도, 멱등성, 운영 디버깅이 중요해서 명시적인 리소스와 상태 코드가 유리하기 때문입니다. 파트너가 한 번의 요청에서 여러 리소스를 유연하게 조합해야 하는 구체적 요구가 이미 있나요?
+
+You: 아직은 내부 대시보드가 더 중요해
+OpenClaw: 현재 가정은 파트너 최적화보다 내부 운영 흐름의 안정성과 관측성이 더 중요하다는 것입니다. 기본값은 REST로 두고, 대시보드가 필요한 집계는 별도 read endpoint로 좁게 추가하는 것입니다. 그러면 결제 쓰기 경로를 단순하게 유지하면서 화면 성능 요구를 분리할 수 있습니다. 대시보드에서 가장 먼저 봐야 하는 결제 상태 전이는 무엇인가요?
+
+You: /grill_me off
+OpenClaw: Current chat mode: default.
+```
+
+    To exit persistent mode, send `/grill_me off` (or the `/grill off` text alias). Asking for a summary, implementation plan, or code can break the interview loop for that response, but `/grill_me off` is the explicit way to clear the session mode.
+
+    Limitation: OpenClaw does not persist a separate decision-map for `grill-me`. The decision tree is prompt-level, session-scoped behavior that relies on the current conversation context.
+
     If native commands are disabled, built-ins are removed. Custom/plugin commands may still register if configured.
 
     Common setup failures:

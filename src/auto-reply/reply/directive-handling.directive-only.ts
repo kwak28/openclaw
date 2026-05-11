@@ -18,6 +18,7 @@ export function isDirectiveOnly(params: {
     !directives.hasFastDirective &&
     !directives.hasReasoningDirective &&
     !directives.hasElevatedDirective &&
+    !directives.hasChatModeDirective &&
     !directives.hasExecDirective &&
     !directives.hasModelDirective &&
     !directives.hasQueueDirective

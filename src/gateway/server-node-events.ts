@@ -168,6 +168,7 @@ async function touchSessionStore(params: {
       fastMode: params.entry?.fastMode,
       verboseLevel: params.entry?.verboseLevel,
       reasoningLevel: params.entry?.reasoningLevel,
+      chatMode: params.entry?.chatMode,
       systemSent: params.entry?.systemSent,
       sendPolicy: params.entry?.sendPolicy,
       lastChannel: params.entry?.lastChannel,

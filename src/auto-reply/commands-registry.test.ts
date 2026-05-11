@@ -219,6 +219,17 @@ describe("commands registry", () => {
     expect(modeArg?.choices).toEqual(["status", "on", "off"]);
   });
 
+  it("registers grill-me as a first-class options command", () => {
+    const grillMe = listChatCommands().find((command) => command.key === "grill-me");
+    expect(grillMe).toMatchObject({
+      nativeName: "grill_me",
+      textAliases: ["/grill-me", "/grill", "/grill_me"],
+      category: "options",
+    });
+    const modeArg = grillMe?.args?.find((arg) => arg.name === "mode");
+    expect(modeArg?.choices).toEqual(["status", "on", "off"]);
+  });
+
   it("detects known text commands", () => {
     const detection = getCommandDetection();
     expect(detection.exact.has("/commands")).toBe(true);

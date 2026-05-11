@@ -8,7 +8,11 @@ import {
   extractThinkDirective,
   extractVerboseDirective,
 } from "./reply.js";
-import { extractFastDirective, extractStatusDirective } from "./reply/directives.js";
+import {
+  extractChatModeDirective,
+  extractFastDirective,
+  extractStatusDirective,
+} from "./reply/directives.js";
 
 describe("directive parsing", () => {
   it("ignores verbose directive inside URL", () => {
@@ -53,6 +57,26 @@ describe("directive parsing", () => {
     const res = extractFastDirective("/fast on please");
     expect(res.hasDirective).toBe(true);
     expect(res.fastMode).toBe(true);
+  });
+
+  it("matches grill-me directive and strips it for same-turn prompts", () => {
+    const res = extractChatModeDirective("/grill-me on decide the API");
+    expect(res.hasDirective).toBe(true);
+    expect(res.chatModeState).toEqual({ kind: "set", mode: "grill-me" });
+    expect(res.cleaned).toBe("decide the API");
+
+    const telegramNative = extractChatModeDirective("/grill_me on decide the API");
+    expect(telegramNative.hasDirective).toBe(true);
+    expect(telegramNative.chatModeState).toEqual({ kind: "set", mode: "grill-me" });
+    expect(telegramNative.cleaned).toBe("decide the API");
+  });
+
+  it("matches grill-me off and status", () => {
+    expect(extractChatModeDirective("/grill-me off").chatModeState).toEqual({ kind: "clear" });
+    expect(extractChatModeDirective("/grill-me status").chatModeState).toEqual({
+      kind: "status",
+    });
+    expect(extractChatModeDirective("/grill-me").chatModeState).toEqual({ kind: "status" });
   });
 
   it("matches elevated with leading space", () => {

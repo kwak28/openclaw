@@ -289,6 +289,18 @@
       "destination": "/concepts/agent-loop"
     },
     {
+      "source": "/feedback-approval-loop",
+      "destination": "/concepts/feedback-approval-loop"
+    },
+    {
+      "source": "/feedback-document-mvp",
+      "destination": "/concepts/feedback-document-mvp"
+    },
+    {
+      "source": "/feedback-smoke-test",
+      "destination": "/concepts/feedback-smoke-test"
+    },
+    {
       "source": "/agent-send",
       "destination": "/tools/agent-send"
     },
@@ -1051,6 +1063,9 @@
                   "concepts/architecture",
                   "concepts/agent",
                   "concepts/agent-loop",
+                  "concepts/feedback-approval-loop",
+                  "concepts/feedback-document-mvp",
+                  "concepts/feedback-smoke-test",
                   "concepts/system-prompt",
                   "concepts/context",
                   "concepts/context-engine",

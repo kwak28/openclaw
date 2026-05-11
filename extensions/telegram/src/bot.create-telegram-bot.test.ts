@@ -445,6 +445,32 @@ describe("createTelegramBot", () => {
       expect(payload.Body).toContain("hello world");
     });
   });
+  it("normalizes /grill text alias before shared reply dispatch", async () => {
+    createTelegramBot({ token: "tok" });
+    const handler = getOnHandler("message") as (ctx: Record<string, unknown>) => Promise<void>;
+
+    await handler({
+      message: {
+        chat: { id: 1234, type: "private" },
+        text: "/grill on decide the API",
+        date: 1736380800,
+        message_id: 51,
+        from: {
+          id: 1234,
+          first_name: "Ada",
+          username: "ada_bot",
+        },
+      },
+      me: { username: "openclaw_bot" },
+      getFile: async () => ({ download: async () => new Uint8Array() }),
+    });
+
+    expect(replySpy).toHaveBeenCalledTimes(1);
+    const payload = replySpy.mock.calls[0][0];
+    expect(payload.RawBody).toBe("/grill on decide the API");
+    expect(payload.CommandBody).toBe("/grill-me on decide the API");
+    expect(payload.BodyForCommands).toBe("/grill-me on decide the API");
+  });
   it("handles pairing DM flows for new and already-pending requests", async () => {
     const cases = [
       {

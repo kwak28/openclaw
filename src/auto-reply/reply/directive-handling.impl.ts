@@ -8,6 +8,7 @@ import { enqueueSystemEvent } from "../../infra/system-events.js";
 import { applyVerboseOverride } from "../../sessions/level-overrides.js";
 import { applyModelOverrideToSessionEntry } from "../../sessions/model-overrides.js";
 import { normalizeLowercaseStringOrEmpty } from "../../shared/string-coerce.js";
+import { formatCurrentChatMode } from "../chat-mode.js";
 import { formatThinkingLevels, formatXHighModelHint, supportsXHighThinking } from "../thinking.js";
 import type { ReplyPayload } from "../types.js";
 import { resolveModelSelectionFromDirective } from "./directive-handling.model-selection.js";
@@ -55,6 +56,7 @@ export async function handleDirectiveOnly(
     currentVerboseLevel,
     currentReasoningLevel,
     currentElevatedLevel,
+    currentChatMode,
   } = params;
   const activeAgentId = resolveSessionAgentId({
     sessionKey: params.sessionKey,
@@ -210,6 +212,19 @@ export async function handleDirectiveOnly(
       text: `Unrecognized elevated level "${directives.rawElevatedLevel}". Valid levels: off, on, ask, full.`,
     };
   }
+  if (directives.hasChatModeDirective && !directives.chatMode && !directives.chatModeClear) {
+    if (!directives.rawChatMode || directives.chatModeStatus) {
+      return {
+        text: withOptions(
+          formatCurrentChatMode(currentChatMode ?? sessionEntry.chatMode),
+          "status, on, off",
+        ),
+      };
+    }
+    return {
+      text: `Unrecognized chat mode "${directives.rawChatMode}". Valid levels: status, on, off.`,
+    };
+  }
   if (directives.hasElevatedDirective && (!elevatedEnabled || !elevatedAllowed)) {
     return {
       text: formatElevatedUnavailableText({
@@ -305,6 +320,8 @@ export async function handleDirectiveOnly(
       allowInternalVerbosePersistence) ||
     (directives.hasReasoningDirective && Boolean(directives.reasoningLevel)) ||
     (directives.hasElevatedDirective && Boolean(directives.elevatedLevel)) ||
+    (directives.hasChatModeDirective &&
+      (directives.chatMode !== undefined || directives.chatModeClear === true)) ||
     (directives.hasExecDirective && directives.hasExecOptions && allowInternalExecPersistence) ||
     Boolean(modelSelection) ||
     directives.hasQueueDirective ||
@@ -349,6 +366,13 @@ export async function handleDirectiveOnly(
       elevatedChanged =
         elevatedChanged ||
         (directives.elevatedLevel !== prevElevatedLevel && directives.elevatedLevel !== undefined);
+    }
+    if (directives.hasChatModeDirective) {
+      if (directives.chatMode) {
+        sessionEntry.chatMode = directives.chatMode;
+      } else if (directives.chatModeClear) {
+        delete sessionEntry.chatMode;
+      }
     }
     if (directives.hasExecDirective && directives.hasExecOptions && allowInternalExecPersistence) {
       if (directives.execHost) {
@@ -482,6 +506,13 @@ export async function handleDirectiveOnly(
     if (shouldHintDirectRuntime) {
       parts.push(formatElevatedRuntimeHint());
     }
+  }
+  if (directives.hasChatModeDirective && (directives.chatMode || directives.chatModeClear)) {
+    parts.push(
+      formatDirectiveAck(
+        directives.chatMode === "grill-me" ? "Grill-me mode enabled." : "Chat mode reset.",
+      ),
+    );
   }
   if (directives.hasExecDirective && directives.hasExecOptions && allowInternalExecPersistence) {
     const execParts: string[] = [];

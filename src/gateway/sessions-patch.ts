@@ -6,6 +6,7 @@ import {
   resolveDefaultModelForAgent,
   resolveSubagentConfiguredModelSelection,
 } from "../agents/model-selection.js";
+import { normalizeChatModePatch } from "../auto-reply/chat-mode.js";
 import { normalizeGroupActivation } from "../auto-reply/group-activation.js";
 import {
   formatThinkingLevels,
@@ -285,6 +286,18 @@ export async function applySessionsPatchToStore(params: {
       // Persist "off" explicitly so that resolveDefaultReasoningLevel()
       // does not re-enable reasoning for capable models (#24406).
       next.reasoningLevel = normalized;
+    }
+  }
+
+  if ("chatMode" in patch) {
+    const parsed = normalizeChatModePatch(patch.chatMode);
+    if (!parsed.ok) {
+      return invalid('invalid chatMode (use "grill-me" or null/"off")');
+    }
+    if (parsed.clear) {
+      delete next.chatMode;
+    } else {
+      next.chatMode = parsed.mode;
     }
   }
 

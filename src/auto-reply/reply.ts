@@ -1,4 +1,5 @@
 export {
+  extractChatModeDirective,
   extractElevatedDirective,
   extractReasoningDirective,
   extractThinkDirective,

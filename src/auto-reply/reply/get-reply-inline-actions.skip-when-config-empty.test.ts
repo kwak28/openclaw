@@ -2,6 +2,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { SkillCommandSpec } from "../../agents/skills.js";
 import type { SessionEntry } from "../../config/sessions.js";
 import type { TemplateContext } from "../templating.js";
+import { parseInlineDirectives } from "./directive-handling.parse.js";
 import { clearInlineDirectives } from "./get-reply-directives-utils.js";
 import { stripInlineStatus } from "./reply-inline.js";
 import { buildTestCtx } from "./test-ctx.js";
@@ -188,6 +189,43 @@ describe("handleInlineActions", () => {
         agentDir,
       }),
     );
+  });
+
+  it("continues same-turn grill-me prompts without sending the mode ack as the reply", async () => {
+    const typing = createTypingController();
+    const onBlockReply = vi.fn();
+    const commandText = "/grill_me on decide the API shape";
+    const cleanedBody = "decide the API shape";
+    const directives = parseInlineDirectives(commandText);
+
+    const ctx = buildTestCtx({
+      Body: commandText,
+      CommandBody: "/grill-me on decide the API shape",
+    });
+
+    const result = await handleInlineActions(
+      createHandleInlineActionsInput({
+        ctx,
+        typing,
+        cleanedBody,
+        command: {
+          isAuthorizedSender: true,
+          rawBodyNormalized: commandText,
+          commandBodyNormalized: "/grill-me on decide the API shape",
+        },
+        overrides: {
+          allowTextCommands: true,
+          cfg: { commands: { text: true } },
+          directives,
+          directiveAck: { text: "⚙️ Grill-me mode enabled." },
+          opts: { onBlockReply },
+        },
+      }),
+    );
+
+    expect(result).toEqual({ kind: "continue", directives, abortedLastRun: false });
+    expect(onBlockReply).not.toHaveBeenCalled();
+    expect(handleCommandsMock).not.toHaveBeenCalled();
   });
 
   it("prefers the target session entry when routing inline commands into handleCommands", async () => {

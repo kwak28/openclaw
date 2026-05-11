@@ -12,6 +12,8 @@ export type SessionChannelId = ChannelId;
 
 export type SessionChatType = ChatType;
 
+export type SessionChatMode = "grill-me";
+
 export type SessionOrigin = {
   label?: string;
   provider?: string;
@@ -160,6 +162,7 @@ export type SessionEntry = {
   /** Epoch ms cutoff paired with abortCutoffMessageSid when available. */
   abortCutoffTimestamp?: number;
   chatType?: SessionChatType;
+  chatMode?: SessionChatMode;
   thinkingLevel?: string;
   fastMode?: boolean;
   verboseLevel?: string;

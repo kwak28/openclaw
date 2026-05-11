@@ -1,4 +1,5 @@
 import { escapeRegExp } from "../../utils.js";
+import { parseChatModeDirectiveState, type ChatModeDirectiveState } from "../chat-mode.js";
 import type { NoticeLevel, ReasoningLevel } from "../thinking.js";
 import {
   type ElevatedLevel,
@@ -193,6 +194,26 @@ export function extractReasoningDirective(body?: string): {
     cleaned: extracted.cleaned,
     reasoningLevel: extracted.level,
     rawLevel: extracted.rawLevel,
+    hasDirective: extracted.hasDirective,
+  };
+}
+
+export function extractChatModeDirective(body?: string): {
+  cleaned: string;
+  chatModeState?: ChatModeDirectiveState;
+  rawMode?: string;
+  hasDirective: boolean;
+} {
+  if (!body) {
+    return { cleaned: "", hasDirective: false };
+  }
+  const extracted = extractLevelDirective(body, ["grill-me", "grill", "grill_me"], (raw?: string) =>
+    parseChatModeDirectiveState(raw),
+  );
+  return {
+    cleaned: extracted.cleaned,
+    chatModeState: extracted.level,
+    rawMode: extracted.rawLevel,
     hasDirective: extracted.hasDirective,
   };
 }

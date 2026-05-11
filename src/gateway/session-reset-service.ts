@@ -588,6 +588,7 @@ export async function performGatewaySessionReset(params: {
       verboseLevel: currentEntry?.verboseLevel,
       reasoningLevel: currentEntry?.reasoningLevel,
       elevatedLevel: currentEntry?.elevatedLevel,
+      chatMode: currentEntry?.chatMode,
       ttsAuto: currentEntry?.ttsAuto,
       execHost: currentEntry?.execHost,
       execSecurity: currentEntry?.execSecurity,

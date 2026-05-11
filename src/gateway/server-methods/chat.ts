@@ -1317,6 +1317,7 @@ export const chatHandlers: GatewayRequestHandlers = {
       thinkingLevel,
       fastMode: entry?.fastMode,
       verboseLevel,
+      chatMode: entry?.chatMode,
     });
   },
   "chat.abort": ({ params, respond, context, client }) => {

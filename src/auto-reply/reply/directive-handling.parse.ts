@@ -1,7 +1,9 @@
+import type { SessionChatMode } from "../../config/sessions/types.js";
 import type { ExecAsk, ExecSecurity, ExecTarget } from "../../infra/exec-approvals.js";
 import { extractModelDirective } from "../model.js";
 import type { ElevatedLevel, ReasoningLevel, ThinkLevel, VerboseLevel } from "./directives.js";
 import {
+  extractChatModeDirective,
   extractElevatedDirective,
   extractExecDirective,
   extractFastDirective,
@@ -30,6 +32,11 @@ export type InlineDirectives = {
   hasElevatedDirective: boolean;
   elevatedLevel?: ElevatedLevel;
   rawElevatedLevel?: string;
+  hasChatModeDirective?: boolean;
+  chatMode?: SessionChatMode;
+  chatModeClear?: boolean;
+  chatModeStatus?: boolean;
+  rawChatMode?: string;
   hasExecDirective: boolean;
   execHost?: ExecTarget;
   execSecurity?: ExecSecurity;
@@ -107,6 +114,12 @@ export function parseInlineDirectives(
       }
     : extractElevatedDirective(reasoningCleaned);
   const {
+    cleaned: chatModeCleaned,
+    chatModeState,
+    rawMode: rawChatMode,
+    hasDirective: hasChatModeDirective,
+  } = extractChatModeDirective(elevatedCleaned);
+  const {
     cleaned: execCleaned,
     execHost,
     execSecurity,
@@ -122,7 +135,7 @@ export function parseInlineDirectives(
     invalidAsk: invalidExecAsk,
     invalidNode: invalidExecNode,
     hasDirective: hasExecDirective,
-  } = extractExecDirective(elevatedCleaned);
+  } = extractExecDirective(chatModeCleaned);
   const allowStatusDirective = options?.allowStatusDirective !== false;
   const { cleaned: statusCleaned, hasDirective: hasStatusDirective } = allowStatusDirective
     ? extractStatusDirective(execCleaned)
@@ -167,6 +180,11 @@ export function parseInlineDirectives(
     hasElevatedDirective,
     elevatedLevel,
     rawElevatedLevel,
+    hasChatModeDirective,
+    chatMode: chatModeState?.kind === "set" ? chatModeState.mode : undefined,
+    chatModeClear: chatModeState?.kind === "clear",
+    chatModeStatus: chatModeState?.kind === "status",
+    rawChatMode,
     hasExecDirective,
     execHost,
     execSecurity,

@@ -180,6 +180,44 @@ describe("gateway sessions patch", () => {
     expect(entry.fastMode).toBeUndefined();
   });
 
+  test("persists chatMode=grill-me", async () => {
+    const entry = expectPatchOk(
+      await runPatch({
+        patch: { key: MAIN_SESSION_KEY, chatMode: "grill-me" },
+      }),
+    );
+    expect(entry.chatMode).toBe("grill-me");
+  });
+
+  test("clears chatMode when patch sets null or off", async () => {
+    const store: Record<string, SessionEntry> = {
+      [MAIN_SESSION_KEY]: { chatMode: "grill-me" } as SessionEntry,
+    };
+    const nulled = expectPatchOk(
+      await runPatch({
+        store,
+        patch: { key: MAIN_SESSION_KEY, chatMode: null },
+      }),
+    );
+    expect(nulled.chatMode).toBeUndefined();
+
+    store[MAIN_SESSION_KEY] = { chatMode: "grill-me" } as SessionEntry;
+    const off = expectPatchOk(
+      await runPatch({
+        store,
+        patch: { key: MAIN_SESSION_KEY, chatMode: "off" },
+      }),
+    );
+    expect(off.chatMode).toBeUndefined();
+  });
+
+  test("rejects invalid chatMode values", async () => {
+    const result = await runPatch({
+      patch: { key: MAIN_SESSION_KEY, chatMode: "maybe" },
+    });
+    expectPatchError(result, "invalid chatMode");
+  });
+
   test("persists elevatedLevel=off (does not clear)", async () => {
     const entry = expectPatchOk(
       await runPatch({

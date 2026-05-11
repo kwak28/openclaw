@@ -5,7 +5,7 @@ import type { ModelAliasIndex } from "../../agents/model-selection.js";
 import { resolveSandboxRuntimeStatus } from "../../agents/sandbox/runtime-status.js";
 import type { SkillCommandSpec } from "../../agents/skills.js";
 import type { OpenClawConfig } from "../../config/config.js";
-import type { SessionEntry } from "../../config/sessions.js";
+import type { SessionChatMode, SessionEntry } from "../../config/sessions.js";
 import { normalizeAgentId } from "../../routing/session-key.js";
 import {
   normalizeLowercaseStringOrEmpty,
@@ -94,6 +94,7 @@ export type ReplyDirectiveContinuation = {
   resolvedVerboseLevel: VerboseLevel | undefined;
   resolvedReasoningLevel: ReasoningLevel;
   resolvedElevatedLevel: ElevatedLevel;
+  resolvedChatMode?: SessionChatMode;
   execOverrides?: ReplyExecOverrides;
   blockStreamingEnabled: boolean;
   blockReplyChunking?: {
@@ -268,6 +269,7 @@ export async function resolveReplyDirectives(params: {
     parsedDirectives.hasFastDirective ||
     parsedDirectives.hasReasoningDirective ||
     parsedDirectives.hasElevatedDirective ||
+    parsedDirectives.hasChatModeDirective ||
     parsedDirectives.hasExecDirective ||
     parsedDirectives.hasModelDirective ||
     parsedDirectives.hasQueueDirective;
@@ -281,12 +283,20 @@ export async function resolveReplyDirectives(params: {
       if (directiveOnlyCheck.cleaned.trim().length > 0) {
         const allowInlineStatus =
           parsedDirectives.hasStatusDirective && allowTextCommands && command.isAuthorizedSender;
-        parsedDirectives = allowInlineStatus
-          ? {
-              ...clearInlineDirectives(parsedDirectives.cleaned),
-              hasStatusDirective: true,
-            }
-          : clearInlineDirectives(parsedDirectives.cleaned);
+        const cleared = clearInlineDirectives(parsedDirectives.cleaned);
+        parsedDirectives = {
+          ...cleared,
+          ...(allowInlineStatus ? { hasStatusDirective: true } : {}),
+          ...(parsedDirectives.hasChatModeDirective
+            ? {
+                hasChatModeDirective: true,
+                chatMode: parsedDirectives.chatMode,
+                chatModeClear: parsedDirectives.chatModeClear,
+                chatModeStatus: parsedDirectives.chatModeStatus,
+                rawChatMode: parsedDirectives.rawChatMode,
+              }
+            : {}),
+        };
       }
     }
   }
@@ -300,6 +310,11 @@ export async function resolveReplyDirectives(params: {
         hasVerboseDirective: false,
         hasFastDirective: false,
         hasReasoningDirective: false,
+        hasChatModeDirective: false,
+        chatMode: undefined,
+        chatModeClear: false,
+        chatModeStatus: false,
+        rawChatMode: undefined,
         hasStatusDirective: false,
         hasModelDirective: false,
         hasQueueDirective: false,
@@ -544,6 +559,7 @@ export async function resolveReplyDirectives(params: {
     sessionEntry: targetSessionEntry,
     agentExecDefaults: agentEntry?.tools?.exec,
   });
+  const resolvedChatMode = targetSessionEntry?.chatMode;
 
   return {
     kind: "continue",
@@ -564,6 +580,7 @@ export async function resolveReplyDirectives(params: {
       resolvedVerboseLevel,
       resolvedReasoningLevel,
       resolvedElevatedLevel,
+      resolvedChatMode,
       execOverrides,
       blockStreamingEnabled,
       blockReplyChunking,

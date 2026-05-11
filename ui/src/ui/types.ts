@@ -415,6 +415,7 @@ export type GatewaySessionRow = {
   verboseLevel?: string;
   reasoningLevel?: string;
   elevatedLevel?: string;
+  chatMode?: "grill-me";
   inputTokens?: number;
   outputTokens?: number;
   totalTokens?: number;

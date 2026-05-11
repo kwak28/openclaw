@@ -108,6 +108,8 @@ export async function executeSlashCommand(
       return await executeThink(client, sessionKey, args);
     case "fast":
       return await executeFast(client, sessionKey, args);
+    case "grill-me":
+      return await executeGrillMe(client, sessionKey, args);
     case "verbose":
       return await executeVerbose(client, sessionKey, args);
     case "export-session":
@@ -363,6 +365,47 @@ async function executeFast(
     };
   } catch (err) {
     return { content: `Failed to set fast mode: ${String(err)}` };
+  }
+}
+
+async function executeGrillMe(
+  client: GatewayBrowserClient,
+  sessionKey: string,
+  args: string,
+): Promise<SlashCommandResult> {
+  const rawMode = normalizeLowercaseStringOrEmpty(args);
+
+  if (!rawMode || rawMode === "status") {
+    try {
+      const session = await loadCurrentSession(client, sessionKey);
+      return {
+        content: formatDirectiveOptions(
+          `Current chat mode: ${session?.chatMode ?? "default"}.`,
+          "status, on, off",
+        ),
+      };
+    } catch (err) {
+      return { content: `Failed to get chat mode: ${String(err)}` };
+    }
+  }
+
+  if (rawMode !== "on" && rawMode !== "off") {
+    return {
+      content: `Unrecognized chat mode "${args.trim()}". Valid levels: status, on, off.`,
+    };
+  }
+
+  try {
+    await client.request("sessions.patch", {
+      key: sessionKey,
+      chatMode: rawMode === "on" ? "grill-me" : null,
+    });
+    return {
+      content: rawMode === "on" ? "Grill-me mode enabled." : "Chat mode reset.",
+      action: "refresh",
+    };
+  } catch (err) {
+    return { content: `Failed to set chat mode: ${String(err)}` };
   }
 }
 

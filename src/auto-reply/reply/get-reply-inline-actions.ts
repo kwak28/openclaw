@@ -431,7 +431,19 @@ export async function handleInlineActions(params: {
     }
   }
 
-  if (directiveAck) {
+  const remainingBodyAfterInlineStatus = (() => {
+    const stripped = stripStructuralPrefixes(cleanedBody);
+    if (!isGroup) {
+      return stripped.trim();
+    }
+    return stripMentions(stripped, ctx, cfg, agentId).trim();
+  })();
+  const hasSameTurnChatModePrompt =
+    directives.hasChatModeDirective &&
+    directives.chatMode !== undefined &&
+    remainingBodyAfterInlineStatus.length > 0;
+
+  if (directiveAck && !hasSameTurnChatModePrompt) {
     await sendInlineReply(directiveAck);
   }
 
@@ -457,9 +469,9 @@ export async function handleInlineActions(params: {
 
   const shouldRunCommandHandlers =
     inlineCommand !== null ||
-    directiveAck !== undefined ||
+    (directiveAck !== undefined && !hasSameTurnChatModePrompt) ||
     inlineStatusRequested ||
-    command.commandBodyNormalized.trim().startsWith("/");
+    (!hasSameTurnChatModePrompt && command.commandBodyNormalized.trim().startsWith("/"));
   if (!shouldRunCommandHandlers) {
     return {
       kind: "continue",
@@ -467,13 +479,6 @@ export async function handleInlineActions(params: {
       abortedLastRun,
     };
   }
-  const remainingBodyAfterInlineStatus = (() => {
-    const stripped = stripStructuralPrefixes(cleanedBody);
-    if (!isGroup) {
-      return stripped.trim();
-    }
-    return stripMentions(stripped, ctx, cfg, agentId).trim();
-  })();
   if (didSendInlineStatus && remainingBodyAfterInlineStatus.length === 0) {
     typing.cleanup();
     return { kind: "reply", reply: undefined };
