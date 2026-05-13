@@ -101,6 +101,7 @@ Built-in commands available today:
 - `/exec host=<auto|sandbox|gateway|node> security=<deny|allowlist|full> ask=<off|on-miss|always> node=<id>` shows or sets exec defaults.
 - `/model [name|#|status]` shows or sets the model.
 - `/models [provider] [page] [limit=<n>|size=<n>|all]` lists providers or models for a provider.
+- `/grill-me [status|on|off] [topic]` runs the focused grill-me interview mode. Aliases: `/grill`, `/grill_me`.
 - `/queue <mode>` manages queue behavior (`steer`, `interrupt`, `followup`, `collect`, `steer-backlog`) plus options like `debounce:2s cap:25 drop:summarize`.
 - `/help` shows the short help summary.
 - `/commands` shows the generated command catalog.

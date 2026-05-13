@@ -380,6 +380,54 @@ OpenClaw: Current chat mode: default.
 
     Limitation: OpenClaw does not persist a separate decision-map for `grill-me`. The decision tree is prompt-level, session-scoped behavior that relies on the current conversation context.
 
+    `grill-me` has two separate integration surfaces. Telegram `/grill_me` is an OpenClaw runtime chat mode stored on the routed session. A local Codex skill such as `~/.codex/skills/grill-me/SKILL.md` is only discovered by new Codex sessions; existing Codex conversations do not hot-reload the Available skills list. Do not treat that Codex skill as a dependency for Telegram `/grill_me`.
+
+    For a dedicated Grill Telegram bot, pin the account to its intended agent instead of relying on the default agent. This keeps the bot on the same session path even if the default agent changes:
+
+```json
+{
+  "type": "route",
+  "agentId": "main",
+  "match": {
+    "channel": "telegram",
+    "accountId": "openclaw-grill"
+  }
+}
+```
+
+    After changing Telegram routing or restarting the gateway, run this smoke test:
+
+```text
+openclaw gateway status
+openclaw status
+
+Telegram: /grill_me status
+Telegram: /grill_me off
+Telegram: /grill_me on 새 기능 출시 전에 결정을 압박 검증하고 싶어
+Telegram: /grill_me off
+```
+
+    Expected result: `/grill_me on <topic>` should not stop at an enable acknowledgement. It should strip the directive, enable `chatMode=grill-me` on the routed session, and continue into a same-turn grilling reply. `/grill_me off` should clear the mode for that same routed session.
+
+    Operational checks before and after config changes:
+
+    - verify whether the default agent changed
+    - verify that the `openclaw-grill` account has an explicit `telegram` route binding to `main`
+    - verify that the active session key uses `agent:main:telegram:openclaw-grill`
+    - verify that disabled accounts do not leave unresolved `SecretRef` values behind
+    - if the default agent uses `codex/*`, verify that the Codex harness is registered in the service runtime; otherwise use a service-friendly model such as `openai-codex/gpt-5.4`
+    - keep Telegram tokens in `tokenFile` entries or environment references, not inline config
+
+    Useful gateway log keywords:
+
+    - `openclaw-grill`
+    - `lane task error`
+    - `spawn codex ENOENT`
+    - `config reload failed`
+    - `unresolved SecretRef`
+    - `agent:dc-chat:telegram:openclaw-grill`
+    - `agent:main:telegram:openclaw-grill`
+
     If native commands are disabled, built-ins are removed. Custom/plugin commands may still register if configured.
 
     Common setup failures:
