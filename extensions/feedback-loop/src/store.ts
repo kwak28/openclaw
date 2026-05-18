@@ -95,7 +95,7 @@ function assertJsonSerializable(value: unknown, field: string): void {
     JSON.stringify(value);
   } catch (error) {
     const message = error instanceof Error ? error.message : "unknown error";
-    throw new Error(`${field} must be JSON-serializable (${message})`);
+    throw new Error(`${field} must be JSON-serializable (${message})`, { cause: error });
   }
 }
 

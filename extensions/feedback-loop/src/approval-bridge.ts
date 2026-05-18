@@ -282,7 +282,7 @@ export async function performFeedbackApproval(params: {
       status: "cancelled",
     });
     const message = error instanceof Error ? error.message : String(error);
-    throw new Error(`failed to persist approval request ${approvalId}: ${message}`);
+    throw new Error(`failed to persist approval request ${approvalId}: ${message}`, { cause: error });
   }
 
   const hasImmediateDecision = Object.prototype.hasOwnProperty.call(requestResult ?? {}, "decision");

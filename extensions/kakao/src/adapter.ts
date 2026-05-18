@@ -132,7 +132,7 @@ function writePairingRecords(storePath: string, records: Map<string, KakaoPairin
   fs.mkdirSync(path.dirname(storePath), { recursive: true, mode: 0o700 });
   const body = {
     version: 1,
-    paired: [...records.values()].sort((left, right) =>
+    paired: [...records.values()].toSorted((left, right) =>
       left.userHash.localeCompare(right.userHash),
     ),
   };
@@ -276,7 +276,7 @@ function getMentionAliases(config: KakaoConfig): string[] {
     ...DEFAULT_MENTION_ALIASES,
     ...Object.values(config.groups ?? {}).flatMap((entry) => entry?.mentionAliases ?? []),
   ];
-  return [...new Set(aliases.map((entry) => entry.trim()).filter(Boolean))].sort(
+  return [...new Set(aliases.map((entry) => entry.trim()).filter(Boolean))].toSorted(
     (left, right) => right.length - left.length,
   );
 }
@@ -404,7 +404,7 @@ export function buildKakaoRawRef(payload: KakaoSkillPayload): KakaoRawRef {
     payloadDigest: digestPayloadReference(redactedPayload),
     groupIdPresent: Boolean(group.value),
     callbackUrlPresent: Boolean(readString(payload, "userRequest.callbackUrl")),
-    redactedKeys: [...new Set(redactedKeys)].sort(),
+    redactedKeys: [...new Set(redactedKeys)].toSorted(),
     groupIdCandidates,
   };
 }
@@ -437,7 +437,7 @@ export function buildRedactedKakaoPayloadCapture(params: {
     payloadDigest: digestPayloadReference(redactedPayload),
     callbackUrlPresent: Boolean(readString(params.payload, "userRequest.callbackUrl")),
     groupIdCandidates: collectDebugGroupIdCandidates(params.payload),
-    redactedKeys: [...new Set(redactedKeys)].sort(),
+    redactedKeys: [...new Set(redactedKeys)].toSorted(),
     payload: redactedPayload,
   };
 }

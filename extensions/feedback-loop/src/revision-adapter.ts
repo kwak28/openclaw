@@ -180,7 +180,7 @@ export function buildRevisionApplication(params: {
           ...inferCategoriesFromText(trimToUndefined(latestRejectedDecision?.reason)),
           ...inferCategoriesFromText(latestResult?.reviewSummary),
           ...inferredFromIssues,
-        ]) as FeedbackRevisionCategory[],
+        ]),
   );
 
   const summary = buildSummary({

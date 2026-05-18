@@ -53,7 +53,7 @@ function requireNodeSqlite(): typeof import("node:sqlite") {
     const message = error instanceof Error ? error.message : String(error);
     throw new Error(
       `SQLite support is unavailable in this Node runtime (missing node:sqlite). ${message}`,
-      { cause: error instanceof Error ? error : undefined },
+      { cause: error },
     );
   }
 }
@@ -117,7 +117,7 @@ function assertJsonSerializable(value: unknown, field: string): void {
     JSON.stringify(value);
   } catch (error) {
     const message = error instanceof Error ? error.message : "unknown error";
-    throw new Error(`${field} must be JSON-serializable (${message})`);
+    throw new Error(`${field} must be JSON-serializable (${message})`, { cause: error });
   }
 }
 
@@ -337,7 +337,7 @@ function parseSnapshotRow(row: FeedbackRequestRow | undefined): FeedbackRequestS
     snapshot = JSON.parse(row.snapshot_json) as FeedbackRequestSnapshot;
   } catch (error) {
     const message = error instanceof Error ? error.message : "unknown parse error";
-    throw new Error(`failed to parse feedback request snapshot ${row.request_id}: ${message}`);
+    throw new Error(`failed to parse feedback request snapshot ${row.request_id}: ${message}`, { cause: error });
   }
   return normalizeSnapshot({
     ...snapshot,
