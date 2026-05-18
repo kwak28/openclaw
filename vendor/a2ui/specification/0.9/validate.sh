@@ -14,12 +14,18 @@
 # See the License for the specific language governing permissions and
 # limitations under the License.
 
-SCHEMA_DIR="/Users/gspencer/code/a2ui/specification/0.9"
+set -euo pipefail
+
+SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+SCHEMA_DIR="${SCRIPT_DIR}/json"
 SERVER_SCHEMA="${SCHEMA_DIR}/server_to_client.json"
 COMMON_TYPES="${SCHEMA_DIR}/common_types.json"
-COMPONENT_CATALOG="${SCHEMA_DIR}/component_catalog.json"
+COMPONENT_CATALOG="${SCHEMA_DIR}/standard_catalog_definition.json"
 EXAMPLE_FILE="${SCHEMA_DIR}/contact_form_example.jsonl"
-TEMP_FILE="${SCHEMA_DIR}/temp_message.json"
+TEMP_FILE="$(mktemp "${TMPDIR:-/tmp}/a2ui-validate.XXXXXX.json")"
+
+command -v jq >/dev/null
+command -v ajv >/dev/null
 
 while read -r line; do
   echo "$line" | jq '.' > "${TEMP_FILE}"
@@ -33,6 +39,6 @@ while read -r line; do
   fi
 done < "${EXAMPLE_FILE}"
 
-rm "${TEMP_FILE}"
+rm -f "${TEMP_FILE}"
 
 echo "Validation complete."

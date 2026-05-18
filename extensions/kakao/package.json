@@ -1,0 +1,41 @@
+{
+  "name": "@openclaw/kakao",
+  "version": "2026.4.11",
+  "private": true,
+  "description": "OpenClaw KakaoTalk chatbot skill channel plugin",
+  "type": "module",
+  "devDependencies": {
+    "@openclaw/plugin-sdk": "workspace:*",
+    "openclaw": "workspace:*"
+  },
+  "peerDependencies": {
+    "openclaw": ">=2026.4.11"
+  },
+  "peerDependenciesMeta": {
+    "openclaw": {
+      "optional": true
+    }
+  },
+  "openclaw": {
+    "extensions": [
+      "./index.ts"
+    ],
+    "channel": {
+      "id": "kakao",
+      "label": "Kakao",
+      "selectionLabel": "KakaoTalk (Chatbot Skill)",
+      "detailLabel": "Kakao Chatbot Skill",
+      "docsPath": "/channels/kakao",
+      "docsLabel": "kakao",
+      "blurb": "KakaoTalk official chatbot skill ingress for explicit @bot and command invocations.",
+      "systemImage": "message",
+      "order": 78,
+      "quickstartAllowFrom": true
+    },
+    "install": {
+      "npmSpec": "@openclaw/kakao",
+      "defaultChoice": "npm",
+      "minHostVersion": ">=2026.4.11"
+    }
+  }
+}

@@ -6238,6 +6238,405 @@ export const GENERATED_BUNDLED_CHANNEL_CONFIG_METADATA = [
     },
   },
   {
+    pluginId: "kakao",
+    channelId: "kakao",
+    label: "Kakao",
+    description:
+      "KakaoTalk official chatbot skill ingress for explicit @bot and command invocations.",
+    schema: {
+      $schema: "http://json-schema.org/draft-07/schema#",
+      type: "object",
+      properties: {
+        enabled: {
+          type: "boolean",
+        },
+        adapter: {
+          type: "string",
+          const: "kakao-chatbot-skill",
+        },
+        name: {
+          type: "string",
+        },
+        agentId: {
+          type: "string",
+        },
+        allowFrom: {
+          type: "array",
+          items: {
+            anyOf: [
+              {
+                type: "string",
+              },
+              {
+                type: "number",
+              },
+            ],
+          },
+        },
+        dmPolicy: {
+          default: "pairing",
+          type: "string",
+          enum: ["open", "allowlist", "pairing", "disabled"],
+        },
+        groupPolicy: {
+          default: "allowlist",
+          type: "string",
+          enum: ["open", "allowlist", "disabled"],
+        },
+        groupAllowFrom: {
+          type: "array",
+          items: {
+            anyOf: [
+              {
+                type: "string",
+              },
+              {
+                type: "number",
+              },
+            ],
+          },
+        },
+        groupAllowlistVerified: {
+          type: "boolean",
+        },
+        groupAllowFromRequired: {
+          type: "boolean",
+        },
+        allowWildcardAllowlistInProduction: {
+          type: "boolean",
+        },
+        nonMentionBehavior: {
+          default: "silent",
+          type: "string",
+          enum: ["silent", "reject-message"],
+        },
+        continuationBlockId: {
+          type: "string",
+        },
+        groups: {
+          type: "object",
+          propertyNames: {
+            type: "string",
+          },
+          additionalProperties: {
+            type: "object",
+            properties: {
+              enabled: {
+                type: "boolean",
+              },
+              allowFrom: {
+                type: "array",
+                items: {
+                  anyOf: [
+                    {
+                      type: "string",
+                    },
+                    {
+                      type: "number",
+                    },
+                  ],
+                },
+              },
+              requireMention: {
+                type: "boolean",
+              },
+              mentionAliases: {
+                type: "array",
+                items: {
+                  type: "string",
+                },
+              },
+            },
+            additionalProperties: false,
+          },
+        },
+        historyLimit: {
+          type: "integer",
+          minimum: 0,
+          maximum: 9007199254740991,
+        },
+        dmHistoryLimit: {
+          type: "integer",
+          minimum: 0,
+          maximum: 9007199254740991,
+        },
+        textChunkLimit: {
+          type: "integer",
+          exclusiveMinimum: 0,
+          maximum: 1000,
+        },
+        pairingCodes: {
+          type: "array",
+          items: {
+            type: "string",
+          },
+        },
+        skillPath: {
+          type: "string",
+        },
+        healthPath: {
+          type: "string",
+        },
+        syncTimeoutMs: {
+          type: "number",
+          exclusiveMinimum: 0,
+        },
+        callbackTimeoutMs: {
+          type: "number",
+          exclusiveMinimum: 0,
+        },
+        callbackTurnTimeoutMs: {
+          type: "number",
+          exclusiveMinimum: 0,
+          maximum: 50000,
+        },
+        callbackPostTimeoutMs: {
+          type: "number",
+          exclusiveMinimum: 0,
+          maximum: 5000,
+        },
+        callbackOverallDeadlineMs: {
+          type: "number",
+          exclusiveMinimum: 0,
+          maximum: 55000,
+        },
+        capabilities: {
+          type: "object",
+          properties: {
+            simpleText: {
+              type: "boolean",
+            },
+            quickReplies: {
+              type: "boolean",
+            },
+            callback: {
+              type: "string",
+              enum: ["disabled", "optional", "enabled"],
+            },
+          },
+          additionalProperties: false,
+        },
+        security: {
+          type: "object",
+          properties: {
+            redactPayloadLogs: {
+              type: "boolean",
+            },
+            hashExternalUserIds: {
+              type: "boolean",
+            },
+            denySecretEcho: {
+              type: "boolean",
+            },
+          },
+          additionalProperties: false,
+        },
+        accounts: {
+          type: "object",
+          propertyNames: {
+            type: "string",
+          },
+          additionalProperties: {
+            type: "object",
+            properties: {
+              enabled: {
+                type: "boolean",
+              },
+              adapter: {
+                type: "string",
+                const: "kakao-chatbot-skill",
+              },
+              name: {
+                type: "string",
+              },
+              agentId: {
+                type: "string",
+              },
+              allowFrom: {
+                type: "array",
+                items: {
+                  anyOf: [
+                    {
+                      type: "string",
+                    },
+                    {
+                      type: "number",
+                    },
+                  ],
+                },
+              },
+              dmPolicy: {
+                default: "pairing",
+                type: "string",
+                enum: ["open", "allowlist", "pairing", "disabled"],
+              },
+              groupPolicy: {
+                default: "allowlist",
+                type: "string",
+                enum: ["open", "allowlist", "disabled"],
+              },
+              groupAllowFrom: {
+                type: "array",
+                items: {
+                  anyOf: [
+                    {
+                      type: "string",
+                    },
+                    {
+                      type: "number",
+                    },
+                  ],
+                },
+              },
+              groupAllowlistVerified: {
+                type: "boolean",
+              },
+              groupAllowFromRequired: {
+                type: "boolean",
+              },
+              allowWildcardAllowlistInProduction: {
+                type: "boolean",
+              },
+              nonMentionBehavior: {
+                default: "silent",
+                type: "string",
+                enum: ["silent", "reject-message"],
+              },
+              continuationBlockId: {
+                type: "string",
+              },
+              groups: {
+                type: "object",
+                propertyNames: {
+                  type: "string",
+                },
+                additionalProperties: {
+                  type: "object",
+                  properties: {
+                    enabled: {
+                      type: "boolean",
+                    },
+                    allowFrom: {
+                      type: "array",
+                      items: {
+                        anyOf: [
+                          {
+                            type: "string",
+                          },
+                          {
+                            type: "number",
+                          },
+                        ],
+                      },
+                    },
+                    requireMention: {
+                      type: "boolean",
+                    },
+                    mentionAliases: {
+                      type: "array",
+                      items: {
+                        type: "string",
+                      },
+                    },
+                  },
+                  additionalProperties: false,
+                },
+              },
+              historyLimit: {
+                type: "integer",
+                minimum: 0,
+                maximum: 9007199254740991,
+              },
+              dmHistoryLimit: {
+                type: "integer",
+                minimum: 0,
+                maximum: 9007199254740991,
+              },
+              textChunkLimit: {
+                type: "integer",
+                exclusiveMinimum: 0,
+                maximum: 1000,
+              },
+              pairingCodes: {
+                type: "array",
+                items: {
+                  type: "string",
+                },
+              },
+              skillPath: {
+                type: "string",
+              },
+              healthPath: {
+                type: "string",
+              },
+              syncTimeoutMs: {
+                type: "number",
+                exclusiveMinimum: 0,
+              },
+              callbackTimeoutMs: {
+                type: "number",
+                exclusiveMinimum: 0,
+              },
+              callbackTurnTimeoutMs: {
+                type: "number",
+                exclusiveMinimum: 0,
+                maximum: 50000,
+              },
+              callbackPostTimeoutMs: {
+                type: "number",
+                exclusiveMinimum: 0,
+                maximum: 5000,
+              },
+              callbackOverallDeadlineMs: {
+                type: "number",
+                exclusiveMinimum: 0,
+                maximum: 55000,
+              },
+              capabilities: {
+                type: "object",
+                properties: {
+                  simpleText: {
+                    type: "boolean",
+                  },
+                  quickReplies: {
+                    type: "boolean",
+                  },
+                  callback: {
+                    type: "string",
+                    enum: ["disabled", "optional", "enabled"],
+                  },
+                },
+                additionalProperties: false,
+              },
+              security: {
+                type: "object",
+                properties: {
+                  redactPayloadLogs: {
+                    type: "boolean",
+                  },
+                  hashExternalUserIds: {
+                    type: "boolean",
+                  },
+                  denySecretEcho: {
+                    type: "boolean",
+                  },
+                },
+                additionalProperties: false,
+              },
+            },
+            required: ["dmPolicy", "groupPolicy", "nonMentionBehavior"],
+            additionalProperties: false,
+          },
+        },
+        defaultAccount: {
+          type: "string",
+        },
+      },
+      required: ["dmPolicy", "groupPolicy", "nonMentionBehavior"],
+      additionalProperties: false,
+    },
+  },
+  {
     pluginId: "line",
     channelId: "line",
     label: "LINE",

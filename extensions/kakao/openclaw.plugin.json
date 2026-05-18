@@ -1,0 +1,19 @@
+{
+  "id": "kakao",
+  "channels": ["kakao"],
+  "channelEnvVars": {
+    "kakao": [
+      "KAKAO_SKILL_SECRET",
+      "KAKAO_SKILL_PATH_SECRET",
+      "KAKAO_ID_HASH_SECRET",
+      "KAKAO_BOT_ADMIN_ALLOWLIST",
+      "KAKAO_CHANNEL_ID",
+      "KAKAO_DEBUG_CAPTURE_REDACTED_PAYLOAD"
+    ]
+  },
+  "configSchema": {
+    "type": "object",
+    "additionalProperties": false,
+    "properties": {}
+  }
+}

@@ -1,0 +1,32 @@
+{
+  "id": "feedback-loop",
+  "name": "Feedback Loop",
+  "description": "Approval-driven workflow tools for direction proposals, result review, and revision loops.",
+  "configSchema": {
+    "type": "object",
+    "additionalProperties": false,
+    "properties": {
+      "storageDir": {
+        "type": "string",
+        "description": "Optional absolute path override for persistent feedback-loop state."
+      },
+      "storageBackend": {
+        "type": "string",
+        "enum": ["file", "sqlite"],
+        "description": "Persistent storage backend. Default: file."
+      },
+      "sqlitePath": {
+        "type": "string",
+        "description": "Optional absolute path override for the SQLite database when storageBackend is sqlite."
+      },
+      "injectPromptGuidance": {
+        "type": "boolean",
+        "description": "When true, adds workflow guidance to the agent prompt. Default: true."
+      },
+      "autoRunDocumentWorker": {
+        "type": "boolean",
+        "description": "When true, feedback-direction approval automatically runs the bundled feedback-document worker. Default: false."
+      }
+    }
+  }
+}
