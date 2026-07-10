@@ -3394,6 +3394,7 @@ export const chatHandlers: GatewayRequestHandlers = {
         cfg: sessionCfg,
         agentId: sessionAgentId,
         sessionPrimaryProvider: sessionModel.provider,
+        sessionAuthProfile: entry?.authProfileOverride?.trim() || undefined,
         items: params.items,
       });
       respond(true, { titles });

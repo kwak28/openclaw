@@ -192,6 +192,7 @@ async function generateMissingTitles(params: {
   cfg: OpenClawConfig;
   agentId: string;
   modelRef: string;
+  sessionAuthProfile?: string;
   items: ToolTitleRequestItem[];
 }): Promise<Map<string, string>> {
   const generated = new Map<string, string>();
@@ -204,6 +205,9 @@ async function generateMissingTitles(params: {
       cfg: params.cfg,
       agentId: params.agentId,
       modelRef: params.modelRef,
+      // Profile-isolated sessions must not leak their tool args through the
+      // agent/default credential; the session's auth profile wins.
+      preferredProfile: params.sessionAuthProfile,
       useAsyncModelResolution: true,
       allowMissingApiKeyModes: ["aws-sdk"],
     });
@@ -278,6 +282,8 @@ export async function generateToolCallTitles(params: {
   agentId: string;
   /** Provider of the session's effective model (honors per-session overrides). */
   sessionPrimaryProvider?: string;
+  /** Session auth-profile override; keeps the utility call on the session's credential. */
+  sessionAuthProfile?: string;
   items: readonly ToolTitleRequestItem[];
 }): Promise<Record<string, string>> {
   const items = normalizeItems(params.items);
@@ -309,6 +315,7 @@ export async function generateToolCallTitles(params: {
       cfg: params.cfg,
       agentId: params.agentId,
       modelRef,
+      sessionAuthProfile: params.sessionAuthProfile,
       items: missing,
     });
     if (generated.size > 0) {

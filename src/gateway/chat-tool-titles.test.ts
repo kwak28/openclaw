@@ -138,9 +138,27 @@ describe("generateToolCallTitles", () => {
       cfg,
       agentId: AGENT_ID,
       modelRef: "openai/gpt-test",
+      preferredProfile: undefined,
       useAsyncModelResolution: true,
       allowMissingApiKeyModes: ["aws-sdk"],
     });
+  });
+
+  it("keeps the session auth profile on the utility completion", async () => {
+    mockPreparedModel();
+    mockCompletionTitles({ "item-1": "Checked repo status" });
+    const cfg = {} satisfies OpenClawConfig;
+
+    await generateToolCallTitles({
+      cfg,
+      agentId: AGENT_ID,
+      sessionAuthProfile: "work",
+      items: [{ id: "item-1", name: "bash", input: "git status --short" }],
+    });
+
+    expect(prepareSimpleCompletionModelForAgent).toHaveBeenCalledWith(
+      expect.objectContaining({ preferredProfile: "work" }),
+    );
   });
 
   it("derives utility routing from the session's effective provider", async () => {
