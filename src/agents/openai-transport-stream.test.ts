@@ -350,41 +350,11 @@ describe("openai transport stream", () => {
   });
 
   it("keeps OpenRouter thinking format for declared OpenRouter providers on custom proxy URLs", async () => {
-    const streamFn = buildTransportAwareSimpleStreamFn(
-      attachModelProviderRequestTransport(
-        {
-          id: "anthropic/claude-sonnet-4",
-          name: "Claude Sonnet 4",
-          api: "openai-completions",
-          provider: "openrouter",
-          baseUrl: "https://proxy.example.com/v1",
-          reasoning: true,
-          input: ["text"],
-          cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 },
-          contextWindow: 200000,
-          maxTokens: 8192,
-        } satisfies Model<"openai-completions">,
-        {
-          proxy: {
-            mode: "explicit-proxy",
-            url: "http://proxy.internal:8443",
-          },
-        },
-      ),
-    );
-
-    expect(streamFn).toBeTypeOf("function");
-    let capturedPayload: Record<string, unknown> | undefined;
-    let resolveCaptured!: () => void;
-    const captured = new Promise<void>((resolve) => {
-      resolveCaptured = resolve;
-    });
-
-    void streamFn!(
+    const model = attachModelProviderRequestTransport(
       {
         id: "anthropic/claude-sonnet-4",
         name: "Claude Sonnet 4",
-        api: "openclaw-openai-completions-transport",
+        api: "openai-completions",
         provider: "openrouter",
         baseUrl: "https://proxy.example.com/v1",
         reasoning: true,
@@ -392,24 +362,40 @@ describe("openai transport stream", () => {
         cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 },
         contextWindow: 200000,
         maxTokens: 8192,
-      } as Model<"openclaw-openai-completions-transport">,
+      } satisfies Model<"openai-completions">,
       {
-        systemPrompt: "system",
-        messages: [],
-        tools: [],
-      } as never,
-      {
-        reasoningEffort: "high",
-        onPayload: async (payload: unknown) => {
-          capturedPayload = payload as Record<string, unknown>;
-          resolveCaptured();
-          return payload;
+        proxy: {
+          mode: "explicit-proxy",
+          url: "http://proxy.internal:8443",
         },
-      } as never,
+      },
     );
+    const streamFn = buildTransportAwareSimpleStreamFn(model);
+    expect(streamFn).toBeTypeOf("function");
+    const prepared = prepareTransportAwareSimpleModel(model);
+    expect(prepared.api).toBe("openclaw-openai-completions-transport");
+    let capturedPayload: Record<string, unknown> | undefined;
+    const stream = await Promise.resolve(
+      streamFn!(
+        prepared,
+        {
+          systemPrompt: "system",
+          messages: [],
+          tools: [],
+        } as never,
+        {
+          apiKey: "test-api-key", // pragma: allowlist secret
+          reasoningEffort: "high",
+          onPayload: (payload: unknown) => {
+            capturedPayload = payload as Record<string, unknown>;
+            throw new Error("test-stop-after-payload");
+          },
+        } as never,
+      ),
+    );
+    const result = await stream.result();
 
-    await captured;
-
+    expect(result).toMatchObject({ stopReason: "error", errorMessage: "test-stop-after-payload" });
     expect(capturedPayload).toMatchObject({
       reasoning: {
         effort: "high",
@@ -418,41 +404,11 @@ describe("openai transport stream", () => {
   });
 
   it("keeps OpenRouter thinking format for native OpenRouter hosts behind custom provider ids", async () => {
-    const streamFn = buildTransportAwareSimpleStreamFn(
-      attachModelProviderRequestTransport(
-        {
-          id: "anthropic/claude-sonnet-4",
-          name: "Claude Sonnet 4",
-          api: "openai-completions",
-          provider: "custom-openrouter",
-          baseUrl: "https://openrouter.ai/api/v1",
-          reasoning: true,
-          input: ["text"],
-          cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 },
-          contextWindow: 200000,
-          maxTokens: 8192,
-        } satisfies Model<"openai-completions">,
-        {
-          proxy: {
-            mode: "explicit-proxy",
-            url: "http://proxy.internal:8443",
-          },
-        },
-      ),
-    );
-
-    expect(streamFn).toBeTypeOf("function");
-    let capturedPayload: Record<string, unknown> | undefined;
-    let resolveCaptured!: () => void;
-    const captured = new Promise<void>((resolve) => {
-      resolveCaptured = resolve;
-    });
-
-    void streamFn!(
+    const model = attachModelProviderRequestTransport(
       {
         id: "anthropic/claude-sonnet-4",
         name: "Claude Sonnet 4",
-        api: "openclaw-openai-completions-transport",
+        api: "openai-completions",
         provider: "custom-openrouter",
         baseUrl: "https://openrouter.ai/api/v1",
         reasoning: true,
@@ -460,24 +416,40 @@ describe("openai transport stream", () => {
         cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 },
         contextWindow: 200000,
         maxTokens: 8192,
-      } as Model<"openclaw-openai-completions-transport">,
+      } satisfies Model<"openai-completions">,
       {
-        systemPrompt: "system",
-        messages: [],
-        tools: [],
-      } as never,
-      {
-        reasoningEffort: "high",
-        onPayload: async (payload: unknown) => {
-          capturedPayload = payload as Record<string, unknown>;
-          resolveCaptured();
-          return payload;
+        proxy: {
+          mode: "explicit-proxy",
+          url: "http://proxy.internal:8443",
         },
-      } as never,
+      },
     );
+    const streamFn = buildTransportAwareSimpleStreamFn(model);
+    expect(streamFn).toBeTypeOf("function");
+    const prepared = prepareTransportAwareSimpleModel(model);
+    expect(prepared.api).toBe("openclaw-openai-completions-transport");
+    let capturedPayload: Record<string, unknown> | undefined;
+    const stream = await Promise.resolve(
+      streamFn!(
+        prepared,
+        {
+          systemPrompt: "system",
+          messages: [],
+          tools: [],
+        } as never,
+        {
+          apiKey: "test-api-key", // pragma: allowlist secret
+          reasoningEffort: "high",
+          onPayload: (payload: unknown) => {
+            capturedPayload = payload as Record<string, unknown>;
+            throw new Error("test-stop-after-payload");
+          },
+        } as never,
+      ),
+    );
+    const result = await stream.result();
 
-    await captured;
-
+    expect(result).toMatchObject({ stopReason: "error", errorMessage: "test-stop-after-payload" });
     expect(capturedPayload).toMatchObject({
       reasoning: {
         effort: "high",

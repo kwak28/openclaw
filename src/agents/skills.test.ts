@@ -1,6 +1,7 @@
 import fs from "node:fs/promises";
+import os from "node:os";
 import path from "node:path";
-import { afterAll, afterEach, beforeAll, describe, expect, it } from "vitest";
+import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 import {
   clearRuntimeConfigSnapshot,
   setRuntimeConfigSnapshot,
@@ -32,7 +33,12 @@ const makeWorkspace = async () => await fixtureSuite.createCaseDir("workspace");
 const apiKeyField = ["api", "Key"].join("");
 
 function withWorkspaceHome<T>(workspaceDir: string, cb: () => T): T {
-  return withPathResolutionEnv(workspaceDir, { PATH: "" }, () => cb());
+  const homedir = vi.spyOn(os, "homedir").mockReturnValue(workspaceDir);
+  try {
+    return withPathResolutionEnv(workspaceDir, { PATH: "" }, () => cb());
+  } finally {
+    homedir.mockRestore();
+  }
 }
 
 const withClearedEnv = <T>(

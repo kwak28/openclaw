@@ -1,7 +1,7 @@
 import fs from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { withPathResolutionEnv } from "../test-utils/env.js";
 import { writeSkill } from "./skills.e2e-test-helpers.js";
 import { loadWorkspaceSkillEntries } from "./skills.js";
@@ -17,7 +17,12 @@ async function createTempWorkspaceDir() {
 }
 
 function withWorkspaceHome<T>(workspaceDir: string, cb: () => T): T {
-  return withPathResolutionEnv(workspaceDir, { PATH: "" }, () => cb());
+  const homedir = vi.spyOn(os, "homedir").mockReturnValue(workspaceDir);
+  try {
+    return withPathResolutionEnv(workspaceDir, { PATH: "" }, () => cb());
+  } finally {
+    homedir.mockRestore();
+  }
 }
 
 afterEach(async () => {

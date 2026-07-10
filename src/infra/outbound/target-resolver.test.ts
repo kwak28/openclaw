@@ -23,7 +23,9 @@ vi.mock("../../channels/plugins/index.js", () => ({
 }));
 
 vi.mock("../../plugins/runtime.js", () => ({
+  getActivePluginChannelRegistry: () => undefined,
   getActivePluginChannelRegistryVersion: () => mocks.getActivePluginChannelRegistryVersion(),
+  getActivePluginRegistry: () => undefined,
 }));
 
 beforeAll(async () => {
