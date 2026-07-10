@@ -6,12 +6,15 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 const completeWithPreparedSimpleCompletionModel = vi.hoisted(() => vi.fn());
 const prepareSimpleCompletionModelForAgent = vi.hoisted(() => vi.fn());
-const resolveSimpleCompletionSelectionForAgent = vi.hoisted(() => vi.fn());
+const resolveUtilityModelRefForAgent = vi.hoisted(() => vi.fn());
 
 vi.mock("../agents/simple-completion-runtime.js", () => ({
   completeWithPreparedSimpleCompletionModel,
   prepareSimpleCompletionModelForAgent,
-  resolveSimpleCompletionSelectionForAgent,
+}));
+
+vi.mock("../agents/utility-model.js", () => ({
+  resolveUtilityModelRefForAgent,
 }));
 
 import type { OpenClawConfig } from "../config/types.openclaw.js";
@@ -43,14 +46,9 @@ describe("generateToolCallTitles", () => {
   beforeEach(() => {
     completeWithPreparedSimpleCompletionModel.mockReset();
     prepareSimpleCompletionModelForAgent.mockReset();
-    resolveSimpleCompletionSelectionForAgent.mockReset();
-    // Default: the agent's primary model already routes to OpenAI, so the
-    // Luna fallback is permitted by the egress gate.
-    resolveSimpleCompletionSelectionForAgent.mockReturnValue({
-      provider: "openai",
-      modelId: "gpt-5.5",
-      agentDir: "/tmp/openclaw-agent",
-    });
+    resolveUtilityModelRefForAgent.mockReset();
+    // Default: canonical utility routing resolves a cheap same-provider model.
+    resolveUtilityModelRefForAgent.mockReturnValue("openai/gpt-test");
     // realpath: macOS tmpdir is a /var -> /private/var symlink and DB paths resolve canonically.
     stateDir = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "openclaw-tool-titles-")));
     previousStateDir = process.env.OPENCLAW_STATE_DIR;
@@ -120,27 +118,7 @@ describe("generateToolCallTitles", () => {
     expect(completeWithPreparedSimpleCompletionModel).not.toHaveBeenCalled();
   });
 
-  it("prepares the configured utility model when one is set", async () => {
-    mockPreparedModel();
-    mockCompletionTitles({ "item-1": "Checked repo status" });
-    const cfg = { agents: { defaults: { utilityModel: "openai/gpt-test" } } };
-
-    await generateToolCallTitles({
-      cfg,
-      agentId: AGENT_ID,
-      items: [{ id: "item-1", name: "bash", input: "git status --short" }],
-    });
-
-    expect(prepareSimpleCompletionModelForAgent).toHaveBeenCalledWith({
-      cfg,
-      agentId: AGENT_ID,
-      useUtilityModel: true,
-      useAsyncModelResolution: true,
-      allowMissingApiKeyModes: ["aws-sdk"],
-    });
-  });
-
-  it("falls back to the Luna default model ref without a utility model", async () => {
+  it("prepares the canonical utility model ref", async () => {
     mockPreparedModel();
     mockCompletionTitles({ "item-1": "Checked repo status" });
     const cfg = {} satisfies OpenClawConfig;
@@ -151,21 +129,20 @@ describe("generateToolCallTitles", () => {
       items: [{ id: "item-1", name: "bash", input: "git status --short" }],
     });
 
+    expect(resolveUtilityModelRefForAgent).toHaveBeenCalledWith({ cfg, agentId: AGENT_ID });
     expect(prepareSimpleCompletionModelForAgent).toHaveBeenCalledWith({
       cfg,
       agentId: AGENT_ID,
-      modelRef: "openai/gpt-5.6-luna",
+      modelRef: "openai/gpt-test",
       useAsyncModelResolution: true,
       allowMissingApiKeyModes: ["aws-sdk"],
     });
   });
 
-  it("skips the Luna default when the agent's primary provider is not OpenAI", async () => {
-    resolveSimpleCompletionSelectionForAgent.mockReturnValue({
-      provider: "anthropic",
-      modelId: "claude-test",
-      agentDir: "/tmp/openclaw-agent",
-    });
+  it("skips generation when utility routing is disabled or has no default", async () => {
+    // Covers both the explicit utilityModel: "" opt-out and providers without
+    // a declared small-model default; the resolver returns undefined for both.
+    resolveUtilityModelRefForAgent.mockReturnValue(undefined);
 
     await expect(
       generateToolCallTitles({

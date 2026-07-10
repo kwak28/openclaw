@@ -1,13 +1,12 @@
 /**
  * Cheap-model purpose titles for tool calls shown in the Control UI.
  *
- * Model selection is intentionally cheap-only: the configured utility model
- * when present, otherwise the OpenAI Luna fast tier — and the Luna default
- * applies only when the agent's primary model already routes to OpenAI, so
- * decorative titles never send tool arguments to a provider the session was
- * not already talking to. Titles never fall through to the (potentially
- * expensive) primary model — callers get an empty result and keep
- * deterministic labels.
+ * Model selection delegates to the canonical utility-model resolver: the
+ * configured utilityModel, else the primary provider's declared small-model
+ * default (same provider as the session, so no new egress destination), and
+ * an explicit empty utilityModel disables titles entirely. Titles never fall
+ * through to the (potentially expensive) primary model — callers get an empty
+ * result and keep deterministic labels.
  *
  * Generated titles cache in the per-agent SQLite database (`cache_entries`,
  * scope below) keyed by a digest of tool name + input, so reopening a session
@@ -15,13 +14,11 @@
  */
 import { createHash } from "node:crypto";
 import { truncateUtf16Safe } from "@openclaw/normalization-core/utf16-slice";
-import { resolveAgentConfig } from "../agents/agent-scope.js";
-import { isOpenAIProvider } from "../agents/openai-routing.js";
 import {
   completeWithPreparedSimpleCompletionModel,
   prepareSimpleCompletionModelForAgent,
-  resolveSimpleCompletionSelectionForAgent,
 } from "../agents/simple-completion-runtime.js";
+import { resolveUtilityModelRefForAgent } from "../agents/utility-model.js";
 import type { OpenClawConfig } from "../config/types.openclaw.js";
 import { logVerbose } from "../globals.js";
 import { executeSqliteQuerySync, getNodeSqliteKysely } from "../infra/kysely-sync.js";
@@ -32,7 +29,6 @@ import {
 } from "../state/openclaw-agent-db.js";
 
 const TOOL_TITLE_CACHE_SCOPE = "tool-call-titles";
-const LUNA_DEFAULT_MODEL_REF = "openai/gpt-5.6-luna";
 const TOOL_TITLES_MAX_ITEMS = 24;
 const TOOL_TITLE_INPUT_MAX_CHARS = 2_000;
 const TOOL_TITLE_MAX_CHARS = 72;
@@ -192,18 +188,6 @@ function writeCachedTitles(agentId: string, entries: Map<string, string>): void 
   }
 }
 
-function hasConfiguredUtilityModel(cfg: OpenClawConfig, agentId: string): boolean {
-  return Boolean(
-    resolveAgentConfig(cfg, agentId)?.utilityModel?.trim() ||
-    cfg.agents?.defaults?.utilityModel?.trim(),
-  );
-}
-
-function agentPrimaryUsesOpenAI(cfg: OpenClawConfig, agentId: string): boolean {
-  const selection = resolveSimpleCompletionSelectionForAgent({ cfg, agentId });
-  return selection ? isOpenAIProvider(selection.provider) : false;
-}
-
 async function generateMissingTitles(params: {
   cfg: OpenClawConfig;
   agentId: string;
@@ -213,14 +197,14 @@ async function generateMissingTitles(params: {
   if (params.items.length === 0) {
     return generated;
   }
-  // Cheap-only selection: configured utility model, else the Luna fast tier.
-  // Egress contract: without an explicit utilityModel, the Luna default is
-  // allowed only when the agent already sends its turns to OpenAI. Tool args
-  // must not reach a new provider just for decorative titles.
-  const useUtility = hasConfiguredUtilityModel(params.cfg, params.agentId);
-  if (!useUtility && !agentPrimaryUsesOpenAI(params.cfg, params.agentId)) {
+  // Canonical utility routing: explicit utilityModel, else the primary
+  // provider's declared small-model default; an explicit empty utilityModel
+  // means the operator opted out of utility calls, so titles are skipped
+  // rather than ever falling through to the primary model.
+  const modelRef = resolveUtilityModelRefForAgent({ cfg: params.cfg, agentId: params.agentId });
+  if (!modelRef) {
     logVerbose(
-      "chat-tool-titles: skipping Luna default because the agent's primary provider is not OpenAI and no utilityModel is configured",
+      "chat-tool-titles: utility routing is disabled or has no derived small-model default; skipping titles",
     );
     return generated;
   }
@@ -229,7 +213,7 @@ async function generateMissingTitles(params: {
     prepared = await prepareSimpleCompletionModelForAgent({
       cfg: params.cfg,
       agentId: params.agentId,
-      ...(useUtility ? { useUtilityModel: true } : { modelRef: LUNA_DEFAULT_MODEL_REF }),
+      modelRef,
       useAsyncModelResolution: true,
       allowMissingApiKeyModes: ["aws-sdk"],
     });

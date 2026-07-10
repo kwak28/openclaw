@@ -133,8 +133,8 @@ export type GatewayControlUiConfig = {
   root?: string;
   /**
    * Opt-in AI purpose titles for tool calls in Control UI chat (default false).
-   * When enabled, chat.toolTitles generates short titles with the agent's
-   * utilityModel (or the OpenAI Luna default) and caches them per agent.
+   * When enabled, chat.toolTitles generates short titles through standard
+   * utility-model routing and caches them per agent.
    */
   toolTitles?: boolean;
   /**
