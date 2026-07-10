@@ -2787,6 +2787,32 @@ describe("dispatchReplyFromConfig", () => {
     expect(blockReplySentTexts).toContain("The answer is 42");
   });
 
+  it("suppresses grill-me text block replies and sends only the normalized final reply", async () => {
+    setNoAbort();
+    sessionStoreMocks.currentEntry = { chatMode: "grill-me" };
+    const dispatcher = createDispatcher();
+    const ctx = buildTestCtx({
+      Provider: "whatsapp",
+      Body: "스모크 테스트",
+      BodyForCommands: "스모크 테스트",
+      SessionKey: "agent:local-grill-me:telegram:direct:1462229578",
+    });
+    const replyResolver = async (
+      _ctx: MsgContext,
+      opts?: GetReplyOptions,
+    ): Promise<ReplyPayload> => {
+      await opts?.onBlockReply?.({ text: "로컬 메모리 추가 저장" });
+      return { text: "이 전제는 아직 운영 검증이 약합니다. 어느 지점부터 실패로 볼 건가요?" };
+    };
+
+    await dispatchReplyFromConfig({ ctx, cfg: emptyConfig, dispatcher, replyResolver });
+
+    expect(dispatcher.sendBlockReply).not.toHaveBeenCalled();
+    expect(dispatcher.sendFinalReply).toHaveBeenCalledWith({
+      text: "이 전제는 아직 운영 검증이 약합니다. 어느 지점부터 실패로 볼 건가요?",
+    });
+  });
+
   it("signals block boundaries before async block delivery is queued", async () => {
     setNoAbort();
     const dispatcher = createDispatcher();

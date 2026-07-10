@@ -57,6 +57,10 @@ import {
   type ReplyPayload,
 } from "../types.js";
 import {
+  normalizeGrillMeAssistantReplyText,
+  shouldSuppressGrillMeBlockReply,
+} from "../grill-me-core.js";
+import {
   createInternalHookEvent,
   loadSessionStore,
   resolveSessionStoreEntry,
@@ -589,8 +593,16 @@ export async function dispatchReplyFromConfig(params: {
     const sendFinalPayload = async (
       payload: ReplyPayload,
     ): Promise<{ queuedFinal: boolean; routedFinalCount: number }> => {
+      const normalizedText = normalizeGrillMeAssistantReplyText({
+        mode: sessionStoreEntry.entry?.chatMode,
+        text: payload.text,
+        inboundText:
+          ctx.BodyStripped ?? ctx.BodyForCommands ?? ctx.CommandBody ?? ctx.RawBody ?? ctx.Body,
+      });
+      const deliveryPayload =
+        normalizedText !== payload.text ? { ...payload, text: normalizedText } : payload;
       const ttsPayload = await maybeApplyTtsToReplyPayload({
-        payload,
+        payload: deliveryPayload,
         cfg,
         channel: ttsChannel,
         kind: "final",
@@ -894,6 +906,16 @@ export async function dispatchReplyFromConfig(params: {
             // path (WhatsApp, web, etc.) do not have a dedicated reasoning lane.
             // Telegram has its own dispatch path that handles reasoning splitting.
             if (payload.isReasoning === true) {
+              return;
+            }
+            const blockReplyParts = resolveSendableOutboundReplyParts(payload);
+            if (
+              shouldSuppressGrillMeBlockReply({
+                mode: sessionStoreEntry.entry?.chatMode,
+                text: payload.text,
+                hasMedia: blockReplyParts.hasMedia,
+              })
+            ) {
               return;
             }
             // Accumulate block text for TTS generation after streaming.

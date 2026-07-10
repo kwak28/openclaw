@@ -23,6 +23,12 @@ describe("resolveTelegramStreamMode", () => {
   it("maps unified progress mode to partial on Telegram", () => {
     expect(resolveTelegramStreamMode({ streaming: "progress" })).toBe("partial");
   });
+
+  it("reads canonical nested streaming mode", () => {
+    expect(resolveTelegramStreamMode({ streaming: { mode: "off" } })).toBe("off");
+    expect(resolveTelegramStreamMode({ streaming: { mode: "partial" } })).toBe("partial");
+    expect(resolveTelegramStreamMode({ streaming: { mode: "block" } })).toBe("block");
+  });
 });
 
 describe("resolveTelegramDraftStreamingChunking", () => {

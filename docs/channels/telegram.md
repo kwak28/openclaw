@@ -430,6 +430,86 @@ Telegram: /grill_me off
 
     If native commands are disabled, built-ins are removed. Custom/plugin commands may still register if configured.
 
+    ### Local-only Grill-me bot shell
+
+    For privacy-sensitive grilling, keep the bot identity, route, workspace, and model binding separate from your general Telegram bot. The grill behavior itself is still the shared `grill-me` chat mode above; the local-only shell only supplies isolation and model/provider boundaries.
+
+    An activation-ready local config lives at `docs/channels/examples/local-grill-me-telegram.openclaw.json5`. It defines:
+
+    - agent id `local-grill-me` with its own workspace
+    - Telegram account id `openclaw-grill-local`
+    - route binding from only that Telegram account to only that agent
+    - local provider `ollama` on the loopback native Ollama endpoint `http://127.0.0.1:11434`
+    - model `ollama/openclaw-qwen35b-hauhaucs-aggressive:latest`, with model metadata defined in the same config
+    - `contextTokens: 32768` and `maxTokens: 1024` so the 35B model stays practical for short Telegram grill-me turns while keeping native 262k metadata
+    - `agents.defaults.envelopeTimestamp: "off"` and `envelopeElapsed: "off"` so local Telegram grill-me turns do not inject timestamp noise into the model prompt
+    - `channels.telegram.accounts.openclaw-grill-local.streaming.mode: "off"` and block streaming disabled so Telegram waits for one normalized final grill-me reply instead of showing raw local-model partials
+    - `fallbacks: []` for the agent model so inherited hosted fallbacks are disabled
+    - `models.mode: "replace"` for a dedicated local-only config or gateway
+    - `enabled: true`, so the account can start after the env token and local model are present
+
+    Token wiring belongs outside the repo. The config expects `OPENCLAW_GRILL_LOCAL_TELEGRAM_BOT_TOKEN` through an env SecretRef. Do not paste a token into `openclaw.json`.
+
+    If you merge the config into a shared production config, review `models.mode: "replace"` before applying it because that setting affects the whole model catalog. For a shared config, the narrower local-only guard is the `local-grill-me` agent's explicit `model.primary` plus empty `fallbacks`.
+
+    Operator-provided pieces before activation:
+
+    - create a separate Telegram bot/account in BotFather
+    - set `OPENCLAW_GRILL_LOCAL_TELEGRAM_BOT_TOKEN` in the gateway environment
+    - run Ollama on `127.0.0.1:11434`
+    - pull the configured local model, or change both the agent model ref and provider model id together
+
+```bash
+ollama pull hf.co/HauhauCS/Qwen3.6-35B-A3B-Uncensored-HauhauCS-Aggressive:Qwen3.6-35B-A3B-Uncensored-HauhauCS-Aggressive-Q4_K_P.gguf
+ollama cp hf.co/HauhauCS/Qwen3.6-35B-A3B-Uncensored-HauhauCS-Aggressive:Qwen3.6-35B-A3B-Uncensored-HauhauCS-Aggressive-Q4_K_P.gguf openclaw-qwen35b-hauhaucs-aggressive:latest
+export OPENCLAW_GRILL_LOCAL_TELEGRAM_BOT_TOKEN="<token-from-botfather>"
+```
+
+    To use the bot after starting the gateway with that config:
+
+```text
+Telegram: /grill_me on <privacy-sensitive decision>
+Telegram: /grill_me off
+```
+
+    The first command enters the same shared interview loop as the general `grill-me` mode. If you choose a different local model, replace `ollama/openclaw-qwen35b-hauhaucs-aggressive:latest` and the `models.providers.ollama.models[].id` entry together, keeping `fallbacks: []` unless you add another local-only fallback intentionally.
+
+    Local LaunchAgent operations for the isolated gateway:
+
+```bash
+# Status/readiness check without starting or printing secrets.
+~/.openclaw-local-grill/activate-launchagent.sh --check
+
+# Start only the local grill gateway. If it is already loaded, this also
+# refreshes that same local grill LaunchAgent.
+~/.openclaw-local-grill/activate-launchagent.sh
+
+# Restart only the local grill gateway.
+~/.openclaw-local-grill/activate-launchagent.sh
+
+# Health and Telegram channel probe. Prefer these over `launchctl print`,
+# because launchd may include environment details in diagnostic output.
+curl -fsS http://127.0.0.1:19091/health
+OPENCLAW_CONFIG_PATH=~/.openclaw-local-grill/openclaw.json \
+OPENCLAW_STATE_DIR=~/.openclaw-local-grill/state \
+OPENCLAW_GATEWAY_PORT=19091 \
+node dist/entry.js channels status --probe
+
+# Stop only the local grill gateway.
+launchctl bootout "gui/$(id -u)/ai.openclaw.local-grill.gateway"
+
+# Confirm the gateway port is free and the 35B model unloaded after idle.
+lsof -nP -iTCP:19091 -sTCP:LISTEN || true
+ollama ps
+```
+
+    The LaunchAgent should keep the gateway process available, while Ollama unloads `openclaw-qwen35b-hauhaucs-aggressive:latest` after the configured idle keepalive window. If `ollama ps` still shows the 35B model after several idle minutes, inspect the local grill logs before changing unrelated Ollama or OpenClaw services:
+
+```bash
+tail -n 120 ~/.openclaw-local-grill/logs/gateway.out.log
+tail -n 120 ~/.openclaw-local-grill/logs/gateway.err.log
+```
+
     Common setup failures:
 
     - `setMyCommands failed` with `BOT_COMMANDS_TOO_MUCH` means the Telegram menu still overflowed after trimming; reduce plugin/skill/custom commands or disable `channels.telegram.commands.native`.

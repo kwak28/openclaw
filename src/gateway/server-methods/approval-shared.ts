@@ -1,4 +1,8 @@
 import { hasApprovalTurnSourceRoute } from "../../infra/approval-turn-source.js";
+import {
+  appendAutomationApprovalDecision,
+  type AppendAutomationApprovalDecisionParams,
+} from "../../infra/automation-ledger.js";
 import type { ExecApprovalDecision } from "../../infra/exec-approvals.js";
 import { normalizeOptionalString } from "../../shared/string-coerce.js";
 import type {
@@ -236,6 +240,7 @@ export async function handleApprovalResolve<TPayload, TResolvedEvent extends obj
     | null
     | undefined;
   resolvedEventName: string;
+  approvalKind?: "exec" | "plugin";
   buildResolvedEvent: (params: {
     approvalId: string;
     decision: ExecApprovalDecision;
@@ -290,6 +295,22 @@ export async function handleApprovalResolve<TPayload, TResolvedEvent extends obj
     nowMs: Date.now(),
   });
   params.context.broadcast(params.resolvedEventName, resolvedEvent, { dropIfSlow: true });
+  if (params.approvalKind) {
+    try {
+      await appendAutomationApprovalDecision({
+        kind: params.approvalKind,
+        approvalId: resolved.approvalId,
+        decision: params.decision,
+        resolvedBy,
+        request: resolved.snapshot.request as AppendAutomationApprovalDecisionParams["request"],
+        createdAtMs: resolved.snapshot.createdAtMs,
+        expiresAtMs: resolved.snapshot.expiresAtMs,
+        nowMs: Date.now(),
+      });
+    } catch (err) {
+      params.context.logGateway?.error?.(`approval ledger append failed: ${String(err)}`);
+    }
+  }
 
   const followUps = [
     params.forwardResolved

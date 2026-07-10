@@ -368,6 +368,7 @@ export function createExecApprovalHandlers(
               };
         },
         resolvedEventName: "exec.approval.resolved",
+        approvalKind: "exec",
         buildResolvedEvent: ({ approvalId, decision, resolvedBy, snapshot, nowMs }) =>
           ({
             id: approvalId,

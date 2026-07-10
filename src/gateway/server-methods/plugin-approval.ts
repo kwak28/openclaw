@@ -174,7 +174,15 @@ export function createPluginApprovalHandlers(
         context,
         client,
         exposeAmbiguousPrefixError: false,
+        validateDecision: () =>
+          p.decision === "allow-always"
+            ? {
+                message:
+                  "allow-always is unavailable for plugin approvals under automation policy",
+              }
+            : null,
         resolvedEventName: "plugin.approval.resolved",
+        approvalKind: "plugin",
         buildResolvedEvent: ({ approvalId, decision, resolvedBy, snapshot, nowMs }) => ({
           id: approvalId,
           decision,

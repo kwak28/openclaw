@@ -488,11 +488,30 @@ describe("createPluginApprovalHandlers", () => {
 
       const opts = createMockOptions("plugin.approval.resolve", {
         id: "abcdef",
-        decision: "allow-always",
+        decision: "allow-once",
       });
       await handlers["plugin.approval.resolve"](opts);
       expect(opts.respond).toHaveBeenCalledWith(true, { ok: true }, undefined);
-      expect(manager.getSnapshot(record.id)?.decision).toBe("allow-always");
+      expect(manager.getSnapshot(record.id)?.decision).toBe("allow-once");
+    });
+
+    it("rejects allow-always under automation policy", async () => {
+      const handlers = createPluginApprovalHandlers(manager);
+      const record = manager.create({ title: "T", description: "D" }, 60_000);
+      void manager.register(record, 60_000);
+
+      const opts = createMockOptions("plugin.approval.resolve", {
+        id: record.id,
+        decision: "allow-always",
+      });
+      await handlers["plugin.approval.resolve"](opts);
+      expect(opts.respond).toHaveBeenCalledWith(
+        false,
+        undefined,
+        expect.objectContaining({
+          message: "allow-always is unavailable for plugin approvals under automation policy",
+        }),
+      );
     });
 
     it("does not leak candidate ids when prefixes are ambiguous", async () => {

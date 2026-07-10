@@ -1,0 +1,106 @@
+{
+  // Activation-ready config for a separate privacy-oriented Telegram grill-me bot.
+  // Use in an isolated config/gateway, or merge carefully after reviewing
+  // models.mode. Do not paste a real Telegram token here.
+  gateway: {
+    mode: "local",
+  },
+  agents: {
+    defaults: {
+      // Keep local grill-me turns focused on the user's text. The Telegram
+      // shell is DM-only, so timestamp/elapsed envelope metadata adds noise
+      // and local models may imitate it in replies.
+      envelopeTimestamp: "off",
+      envelopeElapsed: "off",
+    },
+    list: [
+      {
+        id: "local-grill-me",
+        name: "Local Grill-me",
+        workspace: "~/.openclaw/workspace-local-grill-me",
+        skills: [],
+        // Keep this bot on plain chat completions and avoid sending any tool
+        // schema payload to local models during private grill-me sessions.
+        tools: {
+          deny: ["*"],
+        },
+        // Keep reasoning output off in OpenClaw; the local Qwen 35B text-only
+        // alias is registered in Ollama without the unsupported vision projector.
+        thinkingDefault: "off",
+        model: {
+          primary: "ollama/openclaw-qwen35b-hauhaucs-aggressive:latest",
+          // Empty fallbacks deliberately disable inherited hosted fallbacks.
+          fallbacks: [],
+        },
+        identity: {
+          name: "Local Grill-me",
+          theme: "privacy-oriented decision interview",
+        },
+      },
+    ],
+  },
+  models: {
+    // For a dedicated local-only gateway/config, replace prevents built-in
+    // hosted model catalog entries from being available to this shell.
+    // If merging into a shared config, review other agents before using replace.
+    mode: "replace",
+    providers: {
+      ollama: {
+        baseUrl: "http://127.0.0.1:11434",
+        apiKey: "ollama-local",
+        api: "ollama",
+        models: [
+          {
+            id: "openclaw-qwen35b-hauhaucs-aggressive:latest",
+            name: "Qwen 3.6 35B A3B HauhauCS Aggressive text-only (local Ollama)",
+            reasoning: false,
+            input: ["text"],
+            cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 },
+            contextWindow: 262144,
+            // Keep the native 262k metadata, but cap the live Telegram
+            // runtime so the 35B local model does not allocate an enormous
+            // context for short grill-me turns.
+            contextTokens: 32768,
+            maxTokens: 1024,
+          },
+        ],
+      },
+    },
+  },
+  channels: {
+    telegram: {
+      accounts: {
+        "openclaw-grill-local": {
+          enabled: true,
+          name: "OpenClaw Local Grill",
+          botToken: {
+            source: "env",
+            provider: "default",
+            id: "OPENCLAW_GRILL_LOCAL_TELEGRAM_BOT_TOKEN",
+          },
+          commands: { native: true },
+          // Grill-me needs one final normalized question, not raw model
+          // partials. Keep Telegram preview/block streaming off for this
+          // privacy-oriented local shell.
+          streaming: {
+            mode: "off",
+            block: { enabled: false },
+          },
+          dmPolicy: "pairing",
+          groupPolicy: "disabled",
+        },
+      },
+    },
+  },
+  bindings: [
+    {
+      type: "route",
+      agentId: "local-grill-me",
+      comment: "Route only the separate local grill Telegram account to the local-only grill agent.",
+      match: {
+        channel: "telegram",
+        accountId: "openclaw-grill-local",
+      },
+    },
+  ],
+}
