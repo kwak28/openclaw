@@ -20,6 +20,10 @@ import {
 } from "../../app/context.ts";
 import { hasOperatorAdminAccess, hasOperatorWriteAccess } from "../../app/operator-access.ts";
 import {
+  BROWSER_ANNOTATION_EVENT,
+  type BrowserAnnotationDraft,
+} from "../../components/browser/browser-annotation.ts";
+import {
   COMMAND_PALETTE_TARGET_EVENT,
   type CommandPaletteTargetDetail,
 } from "../../components/command-palette.ts";
@@ -76,6 +80,7 @@ import {
   type ChatPageHost,
 } from "./chat-state.ts";
 import { renderChat, resetChatViewState, type ChatProps } from "./chat-view.ts";
+import { chatAttachmentFromDataUrl } from "./components/chat-composer.ts";
 import { renderChatControls } from "./components/chat-controls.ts";
 import {
   chatPullRequestId,
@@ -689,6 +694,34 @@ class ChatPane extends OpenClawLightDomElement {
     this.onFocusPane?.(this.paneId);
   };
 
+  /** Receives a browser-panel annotation: attach the marked-up screenshot and append the prepackaged prompt. */
+  private receiveBrowserAnnotation(event: Event): void {
+    const state = this.state;
+    // Only the active pane consumes the annotation; defaultPrevented tells the
+    // browser panel it landed (and stops sibling panes from double-adding).
+    if (!state || !this.active || event.defaultPrevented || !(event instanceof CustomEvent)) {
+      return;
+    }
+    const detail = event.detail as BrowserAnnotationDraft | null;
+    if (!detail || typeof detail.text !== "string" || typeof detail.dataUrl !== "string") {
+      return;
+    }
+    const attachment = chatAttachmentFromDataUrl(detail.dataUrl, detail.fileName || "annotation");
+    if (!attachment) {
+      return;
+    }
+    event.preventDefault();
+    state.chatAttachments = [...state.chatAttachments, attachment];
+    const current = state.chatMessage.trimEnd();
+    state.handleChatDraftChange(current ? `${current}\n\n${detail.text}` : detail.text);
+    state.requestUpdate?.();
+    void this.updateComplete.then(() => {
+      this.querySelector<HTMLTextAreaElement>(CHAT_COMPOSER_TEXTAREA_SELECTOR)?.focus({
+        preventScroll: true,
+      });
+    });
+  }
+
   private sendPendingSkillWorkshopRevision(expectedSessionKey: string) {
     const state = this.state;
     if (!this.active || !state || !state.connected || state.sessionKey !== expectedSessionKey) {
@@ -847,6 +880,11 @@ class ChatPane extends OpenClawLightDomElement {
     if (this.draft !== undefined) {
       this.state.handleChatDraftChange(this.draft);
     }
+    const handleBrowserAnnotation = (event: Event) => this.receiveBrowserAnnotation(event);
+    window.addEventListener(BROWSER_ANNOTATION_EVENT, handleBrowserAnnotation);
+    chatState.addCleanup(() =>
+      window.removeEventListener(BROWSER_ANNOTATION_EVENT, handleBrowserAnnotation),
+    );
     chatState.addCleanup(
       this.context.gateway.subscribe((snapshot) => {
         this.applyGatewaySnapshot(snapshot);
@@ -1037,6 +1075,10 @@ class ChatPane extends OpenClawLightDomElement {
       snapshot.connected &&
       hasOperatorAdminAccess(snapshot.hello?.auth ?? null) &&
       isGatewayMethodAdvertised(snapshot, "terminal.open") === true;
+    state.browserPanelAvailable =
+      snapshot.connected &&
+      hasOperatorAdminAccess(snapshot.hello?.auth ?? null) &&
+      isGatewayMethodAdvertised(snapshot, "browser.request") === true;
     state.assistantAgentId = snapshot.assistantAgentId;
     const routeSessionKey = this.sessionKey.trim();
     const canonicalRouteSessionKey = routeSessionKey
