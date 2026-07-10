@@ -30,7 +30,7 @@ describe("searxng web search provider", () => {
   it("registers a setup-visible web search provider", () => {
     const webSearchProviders: unknown[] = [];
 
-    plugin.register({
+    void plugin.register({
       registerWebSearchProvider(provider: unknown) {
         webSearchProviders.push(provider);
       },

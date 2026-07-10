@@ -19,7 +19,7 @@ function _registerProvider() {
 function registerProviderWithPluginConfig(pluginConfig: Record<string, unknown>) {
   const registerProviderMock = vi.fn();
 
-  plugin.register(
+  void plugin.register(
     createTestPluginApi({
       id: "github-copilot",
       name: "GitHub Copilot",

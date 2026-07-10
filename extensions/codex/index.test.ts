@@ -18,7 +18,7 @@ describe("codex plugin", () => {
     const registerCommand = vi.fn();
     const registerProvider = vi.fn();
 
-    plugin.register(
+    void plugin.register(
       createTestPluginApi({
         id: "codex",
         name: "Codex",

@@ -52,7 +52,7 @@ function registerProvider() {
 function registerProviderWithPluginConfig(pluginConfig: Record<string, unknown>) {
   const registerProviderMock = vi.fn();
 
-  plugin.register(
+  void plugin.register(
     createTestPluginApi({
       id: "ollama",
       name: "Ollama",

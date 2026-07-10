@@ -42,7 +42,7 @@ vi.mock("openclaw/plugin-sdk/provider-auth", async () => {
 
 function registerProvider() {
   const registerProviderMock = vi.fn();
-  plugin.register(
+  void plugin.register(
     createTestPluginApi({
       id: "microsoft-foundry",
       name: "Microsoft Foundry",
