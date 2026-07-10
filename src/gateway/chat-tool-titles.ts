@@ -276,6 +276,8 @@ async function generateMissingTitles(params: {
 export async function generateToolCallTitles(params: {
   cfg: OpenClawConfig;
   agentId: string;
+  /** Provider of the session's effective model (honors per-session overrides). */
+  sessionPrimaryProvider?: string;
   items: readonly ToolTitleRequestItem[];
 }): Promise<Record<string, string>> {
   const items = normalizeItems(params.items);
@@ -284,9 +286,15 @@ export async function generateToolCallTitles(params: {
   }
   // Canonical utility routing decides eligibility BEFORE cache reads: cached
   // titles must not outlive a later `utilityModel: ""` opt-out while the
-  // controlUi toggle stays on. Explicit utilityModel, else the primary
-  // provider's declared small-model default; never the primary model.
-  const modelRef = resolveUtilityModelRefForAgent({ cfg: params.cfg, agentId: params.agentId });
+  // controlUi toggle stays on. Explicit utilityModel, else the small-model
+  // default declared by the SESSION's effective provider (per-session model
+  // overrides included), so titles stay on the provider the session already
+  // talks to; never the primary model itself.
+  const modelRef = resolveUtilityModelRefForAgent({
+    cfg: params.cfg,
+    agentId: params.agentId,
+    primaryProvider: params.sessionPrimaryProvider,
+  });
   if (!modelRef) {
     logVerbose(
       "chat-tool-titles: utility routing is disabled or has no derived small-model default; skipping titles",
