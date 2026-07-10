@@ -139,6 +139,24 @@ describe("generateToolCallTitles", () => {
     });
   });
 
+  it("does not serve cached titles after utility routing is disabled", async () => {
+    mockPreparedModel();
+    mockCompletionTitles({ "item-1": "Checked repo status" });
+    const params = {
+      cfg: {} satisfies OpenClawConfig,
+      agentId: AGENT_ID,
+      items: [{ id: "item-1", name: "bash", input: "git status --short" }],
+    };
+
+    await expect(generateToolCallTitles(params)).resolves.toEqual({
+      "item-1": "Checked repo status",
+    });
+    // Operator later sets utilityModel: "" — cached titles must not outlive
+    // the opt-out while the controlUi toggle stays on.
+    resolveUtilityModelRefForAgent.mockReturnValue(undefined);
+    await expect(generateToolCallTitles(params)).resolves.toEqual({});
+  });
+
   it("skips generation when utility routing is disabled or has no default", async () => {
     // Covers both the explicit utilityModel: "" opt-out and providers without
     // a declared small-model default; the resolver returns undefined for both.

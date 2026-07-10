@@ -191,21 +191,11 @@ function writeCachedTitles(agentId: string, entries: Map<string, string>): void 
 async function generateMissingTitles(params: {
   cfg: OpenClawConfig;
   agentId: string;
+  modelRef: string;
   items: ToolTitleRequestItem[];
 }): Promise<Map<string, string>> {
   const generated = new Map<string, string>();
   if (params.items.length === 0) {
-    return generated;
-  }
-  // Canonical utility routing: explicit utilityModel, else the primary
-  // provider's declared small-model default; an explicit empty utilityModel
-  // means the operator opted out of utility calls, so titles are skipped
-  // rather than ever falling through to the primary model.
-  const modelRef = resolveUtilityModelRefForAgent({ cfg: params.cfg, agentId: params.agentId });
-  if (!modelRef) {
-    logVerbose(
-      "chat-tool-titles: utility routing is disabled or has no derived small-model default; skipping titles",
-    );
     return generated;
   }
   let prepared: Awaited<ReturnType<typeof prepareSimpleCompletionModelForAgent>>;
@@ -213,7 +203,7 @@ async function generateMissingTitles(params: {
     prepared = await prepareSimpleCompletionModelForAgent({
       cfg: params.cfg,
       agentId: params.agentId,
-      modelRef,
+      modelRef: params.modelRef,
       useAsyncModelResolution: true,
       allowMissingApiKeyModes: ["aws-sdk"],
     });
@@ -292,6 +282,17 @@ export async function generateToolCallTitles(params: {
   if (items.length === 0) {
     return {};
   }
+  // Canonical utility routing decides eligibility BEFORE cache reads: cached
+  // titles must not outlive a later `utilityModel: ""` opt-out while the
+  // controlUi toggle stays on. Explicit utilityModel, else the primary
+  // provider's declared small-model default; never the primary model.
+  const modelRef = resolveUtilityModelRefForAgent({ cfg: params.cfg, agentId: params.agentId });
+  if (!modelRef) {
+    logVerbose(
+      "chat-tool-titles: utility routing is disabled or has no derived small-model default; skipping titles",
+    );
+    return {};
+  }
   const keysByItemId = new Map(items.map((item) => [item.id, cacheKeyFor(item)] as const));
   const titles = readCachedTitles(params.agentId, keysByItemId);
   const missing = items.filter((item) => !titles.has(item.id));
@@ -299,6 +300,7 @@ export async function generateToolCallTitles(params: {
     const generated = await generateMissingTitles({
       cfg: params.cfg,
       agentId: params.agentId,
+      modelRef,
       items: missing,
     });
     if (generated.size > 0) {
