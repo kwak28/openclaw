@@ -1,4 +1,9 @@
 import type { IncomingMessage, ServerResponse } from "node:http";
+import {
+  buildHostnameAllowlistPolicyFromSuffixAllowlist,
+  fetchWithSsrFGuard,
+  type LookupFn,
+} from "openclaw/plugin-sdk/ssrf-runtime";
 import { readRequestBodyWithLimit } from "openclaw/plugin-sdk/webhook-request-guards";
 import {
   assessKakaoAccess,
@@ -21,6 +26,7 @@ import {
 } from "./adapter.js";
 import type {
   KakaoInvocation,
+  KakaoConfig,
   KakaoNormalizedEvent,
   KakaoSkillPayload,
   KakaoSkillResponse,
@@ -121,7 +127,7 @@ export function isAuthorizedSkillRequest(
   );
 }
 
-export function assertKakaoProductionSecurity(env: NodeJS.ProcessEnv): void {
+export function assertKakaoProductionSecurity(env: NodeJS.ProcessEnv, config?: KakaoConfig): void {
   if (!isKakaoProductionMode(env)) {
     return;
   }
@@ -132,6 +138,41 @@ export function assertKakaoProductionSecurity(env: NodeJS.ProcessEnv): void {
     throw new Error("Kakao production mode requires KAKAO_SKILL_SECRET or KAKAO_SKILL_PATH_SECRET");
   }
   resolveKakaoIdHashSecret(env);
+  if (config && (config.capabilities?.callback ?? "optional") !== "disabled") {
+    if ((config.callbackAllowedHosts ?? []).length === 0) {
+      throw new Error(
+        "Kakao production callback mode requires channels.kakao.callbackAllowedHosts",
+      );
+    }
+  }
+}
+
+export function assertAllowedKakaoCallbackUrl(
+  callbackUrl: string,
+  allowedHosts: readonly string[],
+): URL {
+  let parsed: URL;
+  try {
+    parsed = new URL(callbackUrl);
+  } catch {
+    throw new Error("Kakao callback URL is invalid");
+  }
+  if (parsed.protocol !== "https:" || parsed.username || parsed.password || !parsed.hostname) {
+    throw new Error("Kakao callback URL must use HTTPS without embedded credentials");
+  }
+  const hostname = parsed.hostname.toLowerCase().replace(/\.+$/u, "");
+  const allowed = allowedHosts.some((entry) => {
+    const suffix = entry
+      .trim()
+      .toLowerCase()
+      .replace(/^\*\.?/u, "")
+      .replace(/\.+$/u, "");
+    return Boolean(suffix) && (hostname === suffix || hostname.endsWith(`.${suffix}`));
+  });
+  if (allowedHosts.length > 0 && !allowed) {
+    throw new Error("Kakao callback host is not allowlisted");
+  }
+  return parsed;
 }
 
 async function readJsonPayload(req: IncomingMessage): Promise<KakaoSkillPayload | null> {
@@ -176,9 +217,17 @@ function withAbortableTimeout<T>(
 export function redactKakaoOperationalError(error: unknown): string {
   const message = error instanceof Error ? error.message : String(error);
   return message
+    .replace(/\b(?:getaddrinfo|ENOTFOUND|EAI_AGAIN)\b[^\n]*/giu, "[REDACTED_NETWORK_ERROR]")
+    .replace(
+      /\b(?:Blocked hostname \(not in allowlist\)|Unable to resolve hostname):\s*[^\s"')]+/giu,
+      "[REDACTED_NETWORK_ERROR]",
+    )
     .replace(/https?:\/\/[^\s"')]+/giu, "[REDACTED_URL]")
     .replace(/\bBearer\s+\S+/giu, "Bearer [REDACTED]")
-    .replace(/(callbackUrl|callback_url|token|secret|cookie|session|authorization)=\S+/giu, "$1=[REDACTED]")
+    .replace(
+      /(callbackUrl|callback_url|token|secret|cookie|session|authorization)=\S+/giu,
+      "$1=[REDACTED]",
+    )
     .slice(0, 500);
 }
 
@@ -202,11 +251,7 @@ export async function processKakaoSkillPayload(params: {
   const pairingStore = params.pairingStore ?? defaultPairingStore;
   const continuationStore = params.continuationStore ?? defaultContinuationStore;
   const nowMs = params.nowMs ?? Date.now();
-  const invocation = extractKakaoInvocation(
-    params.payload,
-    params.account.config,
-    nowMs,
-  );
+  const invocation = extractKakaoInvocation(params.payload, params.account.config, nowMs);
   maybeCaptureRedactedKakaoPayloadSample({
     payload: params.payload,
     env,
@@ -267,10 +312,7 @@ export async function processKakaoSkillPayload(params: {
   }
 
   if (invocation.requireMention && !invocation.explicitInvocation) {
-    if (
-      params.account.config.nonMentionBehavior === "silent" &&
-      !isKakaoProductionMode(env)
-    ) {
+    if (params.account.config.nonMentionBehavior === "silent" && !isKakaoProductionMode(env)) {
       return {
         invocation,
         silent: true,
@@ -324,6 +366,17 @@ export async function processKakaoSkillPayload(params: {
   const callbackMode = params.account.config.capabilities?.callback ?? "optional";
   const callbackUrl = invocation.callbackUrl;
   if ((callbackMode === "enabled" || callbackMode === "optional") && callbackUrl) {
+    try {
+      assertAllowedKakaoCallbackUrl(callbackUrl, params.account.config.callbackAllowedHosts ?? []);
+    } catch {
+      return {
+        invocation,
+        response: buildKakaoSkillResponse({
+          text: "callback URL이 보안 정책에 맞지 않아 요청을 시작하지 않음.",
+          textChunkLimit: params.account.config.textChunkLimit,
+        }),
+      };
+    }
     return {
       invocation,
       callbackUrl,
@@ -348,21 +401,36 @@ async function postKakaoCallback(params: {
   callbackUrl: string;
   response: KakaoSkillResponse;
   timeoutMs: number;
+  allowedHosts: readonly string[];
   fetchImpl?: FetchLike;
+  lookupFn?: LookupFn;
 }): Promise<void> {
+  const parsed = assertAllowedKakaoCallbackUrl(params.callbackUrl, params.allowedHosts);
   const controller = new AbortController();
   let timer: ReturnType<typeof setTimeout> | undefined;
+  let guarded: Awaited<ReturnType<typeof fetchWithSsrFGuard>> | undefined;
   try {
-    const fetchImpl = params.fetchImpl ?? (globalThis.fetch as FetchLike | undefined);
-    if (!fetchImpl) {
-      throw new Error("fetch unavailable");
-    }
-    const result = await Promise.race([
-      fetchImpl(params.callbackUrl, {
-        method: "POST",
-        headers: { "Content-Type": "application/json; charset=utf-8" },
-        body: JSON.stringify(params.response),
+    guarded = await Promise.race([
+      fetchWithSsrFGuard({
+        url: parsed.toString(),
+        init: {
+          method: "POST",
+          headers: { "Content-Type": "application/json; charset=utf-8" },
+          body: JSON.stringify(params.response),
+        },
         signal: controller.signal,
+        timeoutMs: params.timeoutMs,
+        maxRedirects: 0,
+        policy: buildHostnameAllowlistPolicyFromSuffixAllowlist(params.allowedHosts),
+        auditContext: "kakao-callback",
+        ...(params.fetchImpl
+          ? {
+              fetchImpl: params.fetchImpl as unknown as NonNullable<
+                Parameters<typeof fetchWithSsrFGuard>[0]["fetchImpl"]
+              >,
+            }
+          : {}),
+        ...(params.lookupFn ? { lookupFn: params.lookupFn } : {}),
       }),
       new Promise<never>((_, reject) => {
         timer = setTimeout(() => {
@@ -371,13 +439,14 @@ async function postKakaoCallback(params: {
         }, params.timeoutMs);
       }),
     ]);
-    if (!result.ok) {
-      throw new Error(`callback failed with status ${result.status}`);
+    if (!guarded.response.ok) {
+      throw new Error(`callback failed with status ${guarded.response.status}`);
     }
   } finally {
     if (timer) {
       clearTimeout(timer);
     }
+    await guarded?.release();
   }
 }
 
@@ -389,6 +458,7 @@ export function createKakaoSkillHttpHandler(params: {
   continuationStore?: KakaoContinuationStore;
   debugCapturePath?: string;
   fetchImpl?: FetchLike;
+  callbackLookupFn?: LookupFn;
   onCallbackFailure?: (error: unknown) => void;
 }): (req: IncomingMessage, res: ServerResponse) => Promise<void> {
   const env = params.env ?? process.env;
@@ -467,12 +537,13 @@ export function createKakaoSkillHttpHandler(params: {
         try {
           const text = normalizeTurnTexts(
             await withAbortableTimeout(
-              (abortSignal) => params.dispatchTurn({
-                invocation: result.invocation!,
-                event: result.invocation!.event,
-                sessionKey: result.invocation!.sessionKey,
-                abortSignal,
-              }),
+              (abortSignal) =>
+                params.dispatchTurn({
+                  invocation: result.invocation!,
+                  event: result.invocation!.event,
+                  sessionKey: result.invocation!.sessionKey,
+                  abortSignal,
+                }),
               turnTimeoutMs,
               "Kakao callback dispatch timed out",
             ),
@@ -499,7 +570,9 @@ export function createKakaoSkillHttpHandler(params: {
               KAKAO_CALLBACK_POST_TIMEOUT_MAX_MS,
               remainingMs,
             ),
+            allowedHosts: params.account.config.callbackAllowedHosts ?? [],
             fetchImpl: params.fetchImpl,
+            lookupFn: params.callbackLookupFn,
           });
         } catch (error) {
           params.onCallbackFailure?.(new Error(redactKakaoOperationalError(error)));

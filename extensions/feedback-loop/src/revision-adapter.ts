@@ -8,7 +8,8 @@ import type {
 const CATEGORY_GUIDANCE: Record<FeedbackRevisionCategory, string> = {
   scope: "Keep the document goal stable unless the feedback explicitly changes scope or length.",
   tone: "Adjust the tone and audience fit without rewriting unrelated content.",
-  structure: "Preserve unaffected sections, but change ordering, headings, or format where requested.",
+  structure:
+    "Preserve unaffected sections, but change ordering, headings, or format where requested.",
   missing_content: "Add the missing content without dropping material that already works.",
   factual_issue: "Correct inaccurate statements and keep verified parts intact.",
 };
@@ -68,7 +69,9 @@ function inferCategoriesFromText(text: string | undefined): FeedbackRevisionCate
     inferred.push("structure");
   }
   if (
-    /\b(add|include|missing|expand|more detail|rollback|appendix|example|clarify)\b/.test(normalized)
+    /\b(add|include|missing|expand|more detail|rollback|appendix|example|clarify)\b/.test(
+      normalized,
+    )
   ) {
     inferred.push("missing_content");
   }
@@ -95,10 +98,8 @@ function selectLatestRejectedDecision(
     snapshot.resultDecisions
       .toReversed()
       .find(
-        (decision) =>
-          decision.decision === "reject" && decision.resultVersion === currentVersion,
-      ) ??
-    snapshot.resultDecisions.toReversed().find((decision) => decision.decision === "reject")
+        (decision) => decision.decision === "reject" && decision.resultVersion === currentVersion,
+      ) ?? snapshot.resultDecisions.toReversed().find((decision) => decision.decision === "reject")
   );
 }
 
@@ -168,19 +169,20 @@ export function buildRevisionApplication(params: {
   );
 
   const scope =
-    trimToUndefined(params.revisionScope) ??
-    trimToUndefined(latestRejectedDecision?.revisionScope);
+    trimToUndefined(params.revisionScope) ?? trimToUndefined(latestRejectedDecision?.revisionScope);
+  const recordedCategories = latestRejectedDecision?.revisionCategories ?? [];
   const categories = uniqCategories(
-    (params.categories?.length
+    params.categories?.length
       ? params.categories
-      : [
-          ...(latestRejectedDecision?.revisionCategories ?? []),
-          ...inferCategoriesFromText(scope),
-          ...inferCategoriesFromText(trimToUndefined(params.reason)),
-          ...inferCategoriesFromText(trimToUndefined(latestRejectedDecision?.reason)),
-          ...inferCategoriesFromText(latestResult?.reviewSummary),
-          ...inferredFromIssues,
-        ]),
+      : recordedCategories.length > 0
+        ? recordedCategories
+        : [
+            ...inferCategoriesFromText(scope),
+            ...inferCategoriesFromText(trimToUndefined(params.reason)),
+            ...inferCategoriesFromText(trimToUndefined(latestRejectedDecision?.reason)),
+            ...inferCategoriesFromText(latestResult?.reviewSummary),
+            ...inferredFromIssues,
+          ],
   );
 
   const summary = buildSummary({
@@ -194,7 +196,9 @@ export function buildRevisionApplication(params: {
   const lines = [
     "Apply a surgical revision to the latest draft.",
     scope ? `Revision scope: ${scope}` : undefined,
-    trimToUndefined(params.reason) ? `New user feedback: ${trimToUndefined(params.reason)}` : undefined,
+    trimToUndefined(params.reason)
+      ? `New user feedback: ${trimToUndefined(params.reason)}`
+      : undefined,
     trimToUndefined(latestRejectedDecision?.reason) &&
     trimToUndefined(latestRejectedDecision?.reason) !== trimToUndefined(params.reason)
       ? `Stored rejection reason: ${trimToUndefined(latestRejectedDecision?.reason)}`
@@ -203,7 +207,9 @@ export function buildRevisionApplication(params: {
       ? `Revision categories: ${categories.map((category) => CATEGORY_LABELS[category]).join(", ")}`
       : undefined,
     ...categories.map((category) => CATEGORY_GUIDANCE[category]),
-    latestResult?.reviewSummary ? `Internal review summary: ${latestResult.reviewSummary}` : undefined,
+    latestResult?.reviewSummary
+      ? `Internal review summary: ${latestResult.reviewSummary}`
+      : undefined,
     latestResult && latestResult.issues.length > 0
       ? `Internal review issues: ${latestResult.issues.join("; ")}`
       : undefined,

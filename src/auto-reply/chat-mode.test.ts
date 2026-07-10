@@ -87,6 +87,47 @@ describe("chat mode helpers", () => {
     expect(
       normalizeGrillMeAssistantReplyText({
         mode: "grill-me",
+        text: "첫 질문인가요? 두 번째 질문인가요?",
+        inboundText: "하나만 물어봐",
+      }),
+    ).toBe("지금 말한 '이 결정'에서 실패를 판정할 첫 관측 신호는 무엇인가요?");
+    for (const leaked of [
+      "- [message_id: 123]\n무엇인가요?",
+      "* Conversation info (untrusted metadata):\n무엇인가요?",
+      "[sender_id: 123]\n무엇인가요?",
+    ]) {
+      expect(
+        normalizeGrillMeAssistantReplyText({
+          mode: "grill-me",
+          text: leaked,
+          inboundText: "식별자 없이 질문해",
+        }),
+      ).toBe("지금 말한 '이 결정'에서 실패를 판정할 첫 관측 신호는 무엇인가요?");
+    }
+    expect(
+      normalizeGrillMeAssistantReplyText({
+        mode: "grill-me",
+        text: "> [Wed 2026-03-11 23:51 PDT] Conversation info (UNTRUSTED METADATA):\n무엇인가요?",
+        inboundText: "메타데이터 없이 질문해",
+      }),
+    ).toBe("지금 말한 '이 결정'에서 실패를 판정할 첫 관측 신호는 무엇인가요?");
+    expect(
+      normalizeGrillMeAssistantReplyText({
+        mode: "grill-me",
+        text: "[message_id: 123]\n무엇인가요?",
+        inboundText: "메시지 식별자 없이 질문해",
+      }),
+    ).toBe("지금 말한 '이 결정'에서 실패를 판정할 첫 관측 신호는 무엇인가요?");
+    expect(
+      normalizeGrillMeAssistantReplyText({
+        mode: "grill-me",
+        text: "[Wed 2026-03-11 23:51 PDT] conversation info (UNTRUSTED METADATA):\n무엇인가요?",
+        inboundText: "메타데이터 없이 질문해",
+      }),
+    ).toBe("지금 말한 '이 결정'에서 실패를 판정할 첫 관측 신호는 무엇인가요?");
+    expect(
+      normalizeGrillMeAssistantReplyText({
+        mode: "grill-me",
         text: "VRAM 부족으로 인한 스와핑이 가장 큰 리스크입니다.",
         inboundText: "리스크 하나만 질문으로",
       }),

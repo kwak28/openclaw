@@ -2,8 +2,8 @@ import path from "node:path";
 import { Type } from "@sinclair/typebox";
 import { normalizeOptionalString } from "openclaw/plugin-sdk/text-runtime";
 import type { OpenClawPluginApi, OpenClawPluginToolContext } from "../api.js";
-import { FeedbackLoopSqliteStore } from "./store.sqlite.js";
 import { FeedbackLoopStore, type FeedbackLoopStoreApi } from "./store.js";
+import { FeedbackLoopSqliteStore } from "./store.sqlite.js";
 import {
   FEEDBACK_DIRECTION_DECISIONS,
   FEEDBACK_REQUEST_STATUSES,
@@ -25,7 +25,9 @@ function enumSchema<T extends readonly string[]>(values: T, description: string)
   });
 }
 
-export function requestIdSchema(description = "Optional request id. Defaults to the latest request in the current session.") {
+export function requestIdSchema(
+  description = "Optional request id. Defaults to the latest request in the current session.",
+) {
   return Type.Optional(Type.String({ description }));
 }
 
@@ -124,9 +126,7 @@ export function readOptionalRevisionCategories(
     }
     const trimmed = item.trim();
     if (!(FEEDBACK_REVISION_CATEGORIES as readonly string[]).includes(trimmed)) {
-      throw new Error(
-        `${field} must contain only: ${FEEDBACK_REVISION_CATEGORIES.join(", ")}`,
-      );
+      throw new Error(`${field} must contain only: ${FEEDBACK_REVISION_CATEGORIES.join(", ")}`);
     }
     const category = trimmed as FeedbackRevisionCategory;
     if (!seen.has(category)) {
@@ -137,7 +137,9 @@ export function readOptionalRevisionCategories(
   return out;
 }
 
-export function readOptionalDirectionDecision(value: unknown): FeedbackDirectionDecision | undefined {
+export function readOptionalDirectionDecision(
+  value: unknown,
+): FeedbackDirectionDecision | undefined {
   if (value === undefined) {
     return undefined;
   }
@@ -178,7 +180,12 @@ export function readOptionalReviewVerdict(value: unknown): FeedbackReviewVerdict
 
 export function buildToolResult(message: string, snapshot: FeedbackRequestSnapshot) {
   return {
-    content: [{ type: "text" as const, text: `${message}\n\n${JSON.stringify(summarizeSnapshot(snapshot), null, 2)}` }],
+    content: [
+      {
+        type: "text" as const,
+        text: `${message}\n\n${JSON.stringify(summarizeSnapshot(snapshot), null, 2)}`,
+      },
+    ],
     details: {
       request: snapshot.request,
       directions: snapshot.directions,
@@ -197,15 +204,12 @@ export function summarizeSnapshot(snapshot: FeedbackRequestSnapshot) {
       (direction) => direction.version === snapshot.request.currentDirectionVersion,
     ) ?? null;
   const currentResult =
-    snapshot.results.find((result) => result.version === snapshot.request.currentResultVersion) ?? null;
+    snapshot.results.find((result) => result.version === snapshot.request.currentResultVersion) ??
+    null;
   const latestDirectionApproval =
-    snapshot.approvals
-      .filter((approval) => approval.phase === "direction")
-      .at(-1) ?? null;
+    snapshot.approvals.findLast((approval) => approval.phase === "direction") ?? null;
   const latestResultApproval =
-    snapshot.approvals
-      .filter((approval) => approval.phase === "result")
-      .at(-1) ?? null;
+    snapshot.approvals.findLast((approval) => approval.phase === "result") ?? null;
   return {
     requestId: snapshot.request.id,
     sessionKey: snapshot.request.sessionKey,
@@ -224,12 +228,15 @@ export function summarizeSnapshot(snapshot: FeedbackRequestSnapshot) {
     latestResultDecision: snapshot.resultDecisions.at(-1) ?? null,
     latestDirectionApproval,
     latestResultApproval,
-    pendingApprovalCount: snapshot.approvals.filter((approval) => approval.status === "pending").length,
+    pendingApprovalCount: snapshot.approvals.filter((approval) => approval.status === "pending")
+      .length,
     closedAt: snapshot.request.closedAt ?? null,
   };
 }
 
-function resolveStorageBackend(pluginConfig: Record<string, unknown> | undefined): "file" | "sqlite" {
+function resolveStorageBackend(
+  pluginConfig: Record<string, unknown> | undefined,
+): "file" | "sqlite" {
   const raw = normalizeOptionalString(
     typeof pluginConfig?.storageBackend === "string" ? pluginConfig.storageBackend : undefined,
   );

@@ -12,14 +12,14 @@ import {
   resolveChannelStreamingBlockEnabled,
 } from "../plugin-sdk/channel-streaming.js";
 import { resolveAgentRoute } from "../routing/resolve-route.js";
+import type { OpenClawConfig } from "./config.js";
 import { OpenClawSchema } from "./zod-schema.js";
 
 const scaffoldUrl = new URL(
   "../../docs/channels/examples/local-grill-me-telegram.openclaw.json5",
   import.meta.url,
 );
-const localGrillModelId =
-  "ollama/openclaw-qwen35b-hauhaucs-aggressive:latest";
+const localGrillModelId = "ollama/openclaw-qwen35b-hauhaucs-aggressive:latest";
 const localGrillOllamaModelId = "openclaw-qwen35b-hauhaucs-aggressive:latest";
 
 function loadScaffold() {
@@ -36,7 +36,7 @@ describe("local grill-me Telegram scaffold", () => {
       return;
     }
 
-    const cfg = res.data;
+    const cfg = res.data as OpenClawConfig;
     const localProvider = cfg.models?.providers?.ollama;
     expect(cfg.gateway?.mode).toBe("local");
     expect(cfg.agents?.defaults).toMatchObject({

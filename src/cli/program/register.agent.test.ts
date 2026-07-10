@@ -109,6 +109,18 @@ describe("registerAgentCommands", () => {
     );
   });
 
+  it("passes --message-file through as an additive message input", async () => {
+    await runCli(["agent", "--message-file", "/tmp/request.txt"]);
+
+    expect(agentCliCommandMock).toHaveBeenCalledWith(
+      expect.objectContaining({
+        messageFile: "/tmp/request.txt",
+      }),
+      runtime,
+      { deps: true },
+    );
+  });
+
   it("runs agents add and computes hasFlags based on explicit options", async () => {
     await runCli(["agents", "add", "alpha"]);
     expect(agentsAddCommandMock).toHaveBeenNthCalledWith(

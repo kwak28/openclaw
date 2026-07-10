@@ -22,7 +22,8 @@ Related:
 
 ## Options
 
-- `-m, --message <text>`: required message body
+- `-m, --message <text>`: inline message body; use exactly one message input
+- `--message-file <path>`: UTF-8 message file, limited to 1 MiB; use exactly one message input
 - `-t, --to <dest>`: recipient used to derive the session key
 - `--session-id <id>`: explicit session id
 - `--agent <id>`: agent id; overrides routing bindings
@@ -42,6 +43,7 @@ Related:
 ```bash
 openclaw agent --to +15555550123 --message "status update" --deliver
 openclaw agent --agent ops --message "Summarize logs"
+openclaw agent --agent ops --message-file ./request.txt
 openclaw agent --session-id 1234 --message "Summarize inbox" --thinking medium
 openclaw agent --to +15555550123 --message "Trace logs" --verbose on --json
 openclaw agent --agent ops --message "Generate report" --deliver --reply-channel slack --reply-to "#reports"

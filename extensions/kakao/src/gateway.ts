@@ -1,20 +1,17 @@
-import { registerPluginHttpRoute } from "openclaw/plugin-sdk/webhook-ingress";
 import { waitForAbortSignal } from "openclaw/plugin-sdk/runtime-env";
+import { registerPluginHttpRoute } from "openclaw/plugin-sdk/webhook-ingress";
 import { dispatchInboundReplyWithBase } from "../runtime-api.js";
+import type { ChannelGatewayContext } from "../runtime-api.js";
+import { getKakaoRuntime } from "./runtime.js";
+import type { CoreConfig, ResolvedKakaoAccount } from "./types.js";
 import {
   assertKakaoProductionSecurity,
   createKakaoSkillHttpHandler,
   redactKakaoOperationalError,
   type KakaoTurnDispatcher,
 } from "./webhook.js";
-import type { ChannelGatewayContext } from "../runtime-api.js";
-import type { CoreConfig, ResolvedKakaoAccount } from "./types.js";
-import { getKakaoRuntime } from "./runtime.js";
 
-const runtimeState = new Map<
-  string,
-  KakaoRuntimeState
->();
+const runtimeState = new Map<string, KakaoRuntimeState>();
 
 type KakaoRuntimeState = {
   accountId: string;
@@ -148,14 +145,12 @@ function createOpenClawKakaoTurnDispatcher(params: {
   };
 }
 
-export async function startKakaoGatewayAccount(
-  ctx: ChannelGatewayContext<ResolvedKakaoAccount>,
-) {
+export async function startKakaoGatewayAccount(ctx: ChannelGatewayContext<ResolvedKakaoAccount>) {
   const account = ctx.account;
   if (!account.enabled) {
     throw new Error(`Kakao channel is disabled for account "${account.accountId}"`);
   }
-  assertKakaoProductionSecurity(process.env);
+  assertKakaoProductionSecurity(process.env, account.config);
   const dispatchTurn = createOpenClawKakaoTurnDispatcher({ ctx, account });
   const handler = createKakaoSkillHttpHandler({
     account,

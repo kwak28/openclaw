@@ -1,4 +1,5 @@
 import { randomUUID } from "node:crypto";
+import { existsSync, realpathSync } from "node:fs";
 import fs from "node:fs/promises";
 import path from "node:path";
 import type {
@@ -14,6 +15,45 @@ import type {
 import { isFeedbackRevisionCategory } from "./types.js";
 
 type SessionIndex = Record<string, string[]>;
+const requestMutexTails = new Map<string, Promise<void>>();
+const sessionIndexMutexTails = new Map<string, Promise<void>>();
+
+async function withKeyedMutex<T>(
+  tails: Map<string, Promise<void>>,
+  key: string,
+  operation: () => Promise<T>,
+): Promise<T> {
+  const previous = tails.get(key) ?? Promise.resolve();
+  let release: () => void = () => undefined;
+  const gate = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  const tail = previous.catch(() => undefined).then(async () => await gate);
+  tails.set(key, tail);
+  await previous.catch(() => undefined);
+  try {
+    return await operation();
+  } finally {
+    release();
+    if (tails.get(key) === tail) {
+      tails.delete(key);
+    }
+  }
+}
+
+function resolveCanonicalMutexScope(rootDir: string): string {
+  const suffix: string[] = [];
+  let existing = path.resolve(rootDir);
+  while (!existsSync(existing)) {
+    const parent = path.dirname(existing);
+    if (parent === existing) {
+      return path.resolve(rootDir);
+    }
+    suffix.unshift(path.basename(existing));
+    existing = parent;
+  }
+  return path.join(realpathSync(existing), ...suffix);
+}
 
 function nowIso(): string {
   return new Date().toISOString();
@@ -74,7 +114,7 @@ async function readJsonFileOrDefault<T>(filePath: string, fallback: T): Promise<
 
 async function writeJsonAtomic(filePath: string, data: unknown): Promise<void> {
   await fs.mkdir(path.dirname(filePath), { recursive: true });
-  const tempPath = `${filePath}.${process.pid}.${Date.now()}.tmp`;
+  const tempPath = `${filePath}.${process.pid}.${randomUUID()}.tmp`;
   const payload = `${JSON.stringify(data, null, 2)}\n`;
   await fs.writeFile(tempPath, payload, "utf8");
   await fs.rename(tempPath, filePath);
@@ -184,11 +224,13 @@ export class FeedbackLoopStore implements FeedbackLoopStoreApi {
   readonly rootDir: string;
   private readonly requestsDir: string;
   private readonly sessionIndexPath: string;
+  private readonly mutexScope: string;
 
   constructor(rootDir: string) {
     this.rootDir = rootDir;
     this.requestsDir = path.join(rootDir, "requests");
     this.sessionIndexPath = path.join(rootDir, "session-index.json");
+    this.mutexScope = resolveCanonicalMutexScope(rootDir);
   }
 
   private requestPath(requestId: string): string {
@@ -201,6 +243,14 @@ export class FeedbackLoopStore implements FeedbackLoopStoreApi {
 
   private async writeSessionIndex(index: SessionIndex): Promise<void> {
     await writeJsonAtomic(this.sessionIndexPath, index);
+  }
+
+  private async withRequestMutex<T>(requestId: string, operation: () => Promise<T>): Promise<T> {
+    return await withKeyedMutex(requestMutexTails, `${this.mutexScope}\0${requestId}`, operation);
+  }
+
+  private async withSessionIndexMutex<T>(operation: () => Promise<T>): Promise<T> {
+    return await withKeyedMutex(sessionIndexMutexTails, this.mutexScope, operation);
   }
 
   private async loadRequest(requestId: string): Promise<FeedbackRequestSnapshot> {
@@ -248,14 +298,28 @@ export class FeedbackLoopStore implements FeedbackLoopStoreApi {
     await writeJsonAtomic(this.requestPath(snapshot.request.id), snapshot);
   }
 
+  private async mutateRequest(
+    requestId: string,
+    mutation: (snapshot: FeedbackRequestSnapshot) => void | Promise<void>,
+  ): Promise<FeedbackRequestSnapshot> {
+    return await this.withRequestMutex(requestId, async () => {
+      const snapshot = await this.loadRequest(requestId);
+      await mutation(snapshot);
+      await this.saveRequest(snapshot);
+      return snapshot;
+    });
+  }
+
   private async appendRequestToSession(sessionKey: string, requestId: string): Promise<void> {
-    const index = await this.readSessionIndex();
-    const current = Array.isArray(index[sessionKey]) ? index[sessionKey] : [];
-    if (!current.includes(requestId)) {
-      current.push(requestId);
-    }
-    index[sessionKey] = current;
-    await this.writeSessionIndex(index);
+    await this.withSessionIndexMutex(async () => {
+      const index = await this.readSessionIndex();
+      const current = Array.isArray(index[sessionKey]) ? index[sessionKey] : [];
+      if (!current.includes(requestId)) {
+        current.push(requestId);
+      }
+      index[sessionKey] = current;
+      await this.writeSessionIndex(index);
+    });
   }
 
   async createRequest(params: {
@@ -288,7 +352,7 @@ export class FeedbackLoopStore implements FeedbackLoopStoreApi {
       resultDecisions: [],
       approvals: [],
     };
-    await this.saveRequest(snapshot);
+    await this.withRequestMutex(requestId, async () => await this.saveRequest(snapshot));
     await this.appendRequestToSession(params.sessionKey, requestId);
     return snapshot;
   }
@@ -316,19 +380,22 @@ export class FeedbackLoopStore implements FeedbackLoopStoreApi {
     sessionKey: string;
     includeClosed?: boolean;
   }): Promise<FeedbackRequestSnapshot | null> {
-    const snapshots = await this.listSessionRequests(params.sessionKey);
-    const ordered = snapshots.toSorted(
-      (left, right) =>
-        new Date(right.request.updatedAt).getTime() - new Date(left.request.updatedAt).getTime(),
-    );
-    if (params.includeClosed === true) {
-      return ordered[0] ?? null;
+    const index = await this.readSessionIndex();
+    const requestIds = Array.isArray(index[params.sessionKey]) ? index[params.sessionKey] : [];
+    for (let index = requestIds.length - 1; index >= 0; index -= 1) {
+      const requestId = requestIds[index];
+      if (!requestId) {
+        continue;
+      }
+      const snapshot = await this.loadRequest(requestId);
+      if (
+        params.includeClosed === true ||
+        (snapshot.request.status !== "DONE" && snapshot.request.status !== "CANCELLED")
+      ) {
+        return snapshot;
+      }
     }
-    return (
-      ordered.find(
-        (snapshot) => snapshot.request.status !== "DONE" && snapshot.request.status !== "CANCELLED",
-      ) ?? null
-    );
+    return null;
   }
 
   async resolveRequest(params: {
@@ -360,27 +427,26 @@ export class FeedbackLoopStore implements FeedbackLoopStoreApi {
     assumptions?: string[];
     openQuestions?: string[];
   }): Promise<FeedbackRequestSnapshot> {
-    const snapshot = await this.loadRequest(params.requestId);
-    assertStatus(
-      snapshot.request.status,
-      ["QUESTION_RECEIVED", "WAITING_DIRECTION_APPROVAL", "REVISION_REQUESTED"],
-      "feedback.direction.propose",
-    );
-    const version = snapshot.request.currentDirectionVersion + 1;
-    snapshot.directions.push({
-      version,
-      summary: params.summary,
-      outline: uniqueStrings(params.outline),
-      assumptions: uniqueStrings(params.assumptions),
-      openQuestions: uniqueStrings(params.openQuestions),
-      createdAt: nowIso(),
+    return await this.mutateRequest(params.requestId, (snapshot) => {
+      assertStatus(
+        snapshot.request.status,
+        ["QUESTION_RECEIVED", "WAITING_DIRECTION_APPROVAL", "REVISION_REQUESTED"],
+        "feedback.direction.propose",
+      );
+      const version = snapshot.request.currentDirectionVersion + 1;
+      snapshot.directions.push({
+        version,
+        summary: params.summary,
+        outline: uniqueStrings(params.outline),
+        assumptions: uniqueStrings(params.assumptions),
+        openQuestions: uniqueStrings(params.openQuestions),
+        createdAt: nowIso(),
+      });
+      snapshot.request.currentDirectionVersion = version;
+      snapshot.request.status = "WAITING_DIRECTION_APPROVAL";
+      snapshot.request.updatedAt = nowIso();
+      delete snapshot.request.closedAt;
     });
-    snapshot.request.currentDirectionVersion = version;
-    snapshot.request.status = "WAITING_DIRECTION_APPROVAL";
-    snapshot.request.updatedAt = nowIso();
-    delete snapshot.request.closedAt;
-    await this.saveRequest(snapshot);
-    return snapshot;
   }
 
   async decideDirection(params: {
@@ -389,37 +455,35 @@ export class FeedbackLoopStore implements FeedbackLoopStoreApi {
     reason?: string;
     decidedBy?: string;
   }): Promise<FeedbackRequestSnapshot> {
-    const snapshot = await this.loadRequest(params.requestId);
-    assertStatus(
-      snapshot.request.status,
-      ["WAITING_DIRECTION_APPROVAL"],
-      "feedback.direction.decide",
-    );
-    const version = snapshot.request.currentDirectionVersion;
-    if (version <= 0) {
-      throw new Error("no direction proposal exists for this request");
-    }
-    snapshot.directionDecisions.push({
-      directionVersion: version,
-      decision: params.decision,
-      ...(params.reason ? { reason: params.reason } : {}),
-      ...(params.decidedBy ? { decidedBy: params.decidedBy } : {}),
-      createdAt: nowIso(),
+    return await this.mutateRequest(params.requestId, (snapshot) => {
+      assertStatus(
+        snapshot.request.status,
+        ["WAITING_DIRECTION_APPROVAL"],
+        "feedback.direction.decide",
+      );
+      const version = snapshot.request.currentDirectionVersion;
+      if (version <= 0) {
+        throw new Error("no direction proposal exists for this request");
+      }
+      snapshot.directionDecisions.push({
+        directionVersion: version,
+        decision: params.decision,
+        ...(params.reason ? { reason: params.reason } : {}),
+        ...(params.decidedBy ? { decidedBy: params.decidedBy } : {}),
+        createdAt: nowIso(),
+      });
+      snapshot.request.status = params.decision === "approve" ? "EXECUTING" : "QUESTION_RECEIVED";
+      snapshot.request.updatedAt = nowIso();
+      delete snapshot.request.closedAt;
     });
-    snapshot.request.status = params.decision === "approve" ? "EXECUTING" : "QUESTION_RECEIVED";
-    snapshot.request.updatedAt = nowIso();
-    delete snapshot.request.closedAt;
-    await this.saveRequest(snapshot);
-    return snapshot;
   }
 
   async startReview(params: { requestId: string }): Promise<FeedbackRequestSnapshot> {
-    const snapshot = await this.loadRequest(params.requestId);
-    assertStatus(snapshot.request.status, ["EXECUTING"], "feedback.result.startReview");
-    snapshot.request.status = "INTERNAL_REVIEW";
-    snapshot.request.updatedAt = nowIso();
-    await this.saveRequest(snapshot);
-    return snapshot;
+    return await this.mutateRequest(params.requestId, (snapshot) => {
+      assertStatus(snapshot.request.status, ["EXECUTING"], "feedback.result.startReview");
+      snapshot.request.status = "INTERNAL_REVIEW";
+      snapshot.request.updatedAt = nowIso();
+    });
   }
 
   async publishResult(params: {
@@ -430,31 +494,30 @@ export class FeedbackLoopStore implements FeedbackLoopStoreApi {
     reviewVerdict?: FeedbackReviewVerdict;
     issues?: string[];
   }): Promise<FeedbackRequestSnapshot> {
-    const snapshot = await this.loadRequest(params.requestId);
-    assertStatus(
-      snapshot.request.status,
-      ["EXECUTING", "INTERNAL_REVIEW"],
-      "feedback.result.publish",
-    );
-    if (params.content !== undefined) {
-      assertJsonSerializable(params.content, "content");
-    }
-    const version = snapshot.request.currentResultVersion + 1;
-    snapshot.results.push({
-      version,
-      renderedText: params.renderedText,
-      ...(params.content !== undefined ? { content: params.content } : {}),
-      ...(params.reviewSummary ? { reviewSummary: params.reviewSummary } : {}),
-      ...(params.reviewVerdict ? { reviewVerdict: params.reviewVerdict } : {}),
-      issues: uniqueStrings(params.issues),
-      createdAt: nowIso(),
+    return await this.mutateRequest(params.requestId, (snapshot) => {
+      assertStatus(
+        snapshot.request.status,
+        ["EXECUTING", "INTERNAL_REVIEW"],
+        "feedback.result.publish",
+      );
+      if (params.content !== undefined) {
+        assertJsonSerializable(params.content, "content");
+      }
+      const version = snapshot.request.currentResultVersion + 1;
+      snapshot.results.push({
+        version,
+        renderedText: params.renderedText,
+        ...(params.content !== undefined ? { content: params.content } : {}),
+        ...(params.reviewSummary ? { reviewSummary: params.reviewSummary } : {}),
+        ...(params.reviewVerdict ? { reviewVerdict: params.reviewVerdict } : {}),
+        issues: uniqueStrings(params.issues),
+        createdAt: nowIso(),
+      });
+      snapshot.request.currentResultVersion = version;
+      snapshot.request.status = "WAITING_RESULT_APPROVAL";
+      snapshot.request.updatedAt = nowIso();
+      delete snapshot.request.closedAt;
     });
-    snapshot.request.currentResultVersion = version;
-    snapshot.request.status = "WAITING_RESULT_APPROVAL";
-    snapshot.request.updatedAt = nowIso();
-    delete snapshot.request.closedAt;
-    await this.saveRequest(snapshot);
-    return snapshot;
   }
 
   async decideResult(params: {
@@ -465,33 +528,32 @@ export class FeedbackLoopStore implements FeedbackLoopStoreApi {
     revisionCategories?: FeedbackRevisionCategory[];
     decidedBy?: string;
   }): Promise<FeedbackRequestSnapshot> {
-    const snapshot = await this.loadRequest(params.requestId);
-    assertStatus(snapshot.request.status, ["WAITING_RESULT_APPROVAL"], "feedback.result.decide");
-    const version = snapshot.request.currentResultVersion;
-    if (version <= 0) {
-      throw new Error("no result has been published for this request");
-    }
-    snapshot.resultDecisions.push({
-      resultVersion: version,
-      decision: params.decision,
-      ...(params.reason ? { reason: params.reason } : {}),
-      ...(params.revisionScope ? { revisionScope: params.revisionScope } : {}),
-      revisionCategories: normalizeRevisionCategories(params.revisionCategories),
-      ...(params.decidedBy ? { decidedBy: params.decidedBy } : {}),
-      createdAt: nowIso(),
+    return await this.mutateRequest(params.requestId, (snapshot) => {
+      assertStatus(snapshot.request.status, ["WAITING_RESULT_APPROVAL"], "feedback.result.decide");
+      const version = snapshot.request.currentResultVersion;
+      if (version <= 0) {
+        throw new Error("no result has been published for this request");
+      }
+      snapshot.resultDecisions.push({
+        resultVersion: version,
+        decision: params.decision,
+        ...(params.reason ? { reason: params.reason } : {}),
+        ...(params.revisionScope ? { revisionScope: params.revisionScope } : {}),
+        revisionCategories: normalizeRevisionCategories(params.revisionCategories),
+        ...(params.decidedBy ? { decidedBy: params.decidedBy } : {}),
+        createdAt: nowIso(),
+      });
+      if (params.decision === "approve") {
+        const closedAt = nowIso();
+        snapshot.request.status = "DONE";
+        snapshot.request.updatedAt = closedAt;
+        snapshot.request.closedAt = closedAt;
+      } else {
+        snapshot.request.status = "REVISION_REQUESTED";
+        snapshot.request.updatedAt = nowIso();
+        delete snapshot.request.closedAt;
+      }
     });
-    if (params.decision === "approve") {
-      const closedAt = nowIso();
-      snapshot.request.status = "DONE";
-      snapshot.request.updatedAt = closedAt;
-      snapshot.request.closedAt = closedAt;
-    } else {
-      snapshot.request.status = "REVISION_REQUESTED";
-      snapshot.request.updatedAt = nowIso();
-      delete snapshot.request.closedAt;
-    }
-    await this.saveRequest(snapshot);
-    return snapshot;
   }
 
   async applyRevision(params: {
@@ -502,24 +564,23 @@ export class FeedbackLoopStore implements FeedbackLoopStoreApi {
     categories?: FeedbackRevisionCategory[];
     sourceResultVersion?: number;
   }): Promise<FeedbackRequestSnapshot> {
-    const snapshot = await this.loadRequest(params.requestId);
-    assertStatus(snapshot.request.status, ["REVISION_REQUESTED"], "feedback.revision.apply");
-    snapshot.revisions.push({
-      index: snapshot.revisions.length + 1,
-      ...(params.summary ? { summary: params.summary } : {}),
-      ...(params.reason ? { reason: params.reason } : {}),
-      ...(params.scope ? { scope: params.scope } : {}),
-      categories: normalizeRevisionCategories(params.categories),
-      ...(typeof params.sourceResultVersion === "number" && params.sourceResultVersion > 0
-        ? { sourceResultVersion: Math.trunc(params.sourceResultVersion) }
-        : {}),
-      createdAt: nowIso(),
+    return await this.mutateRequest(params.requestId, (snapshot) => {
+      assertStatus(snapshot.request.status, ["REVISION_REQUESTED"], "feedback.revision.apply");
+      snapshot.revisions.push({
+        index: snapshot.revisions.length + 1,
+        ...(params.summary ? { summary: params.summary } : {}),
+        ...(params.reason ? { reason: params.reason } : {}),
+        ...(params.scope ? { scope: params.scope } : {}),
+        categories: normalizeRevisionCategories(params.categories),
+        ...(typeof params.sourceResultVersion === "number" && params.sourceResultVersion > 0
+          ? { sourceResultVersion: Math.trunc(params.sourceResultVersion) }
+          : {}),
+        createdAt: nowIso(),
+      });
+      snapshot.request.status = "EXECUTING";
+      snapshot.request.updatedAt = nowIso();
+      delete snapshot.request.closedAt;
     });
-    snapshot.request.status = "EXECUTING";
-    snapshot.request.updatedAt = nowIso();
-    delete snapshot.request.closedAt;
-    await this.saveRequest(snapshot);
-    return snapshot;
   }
 
   async recordApprovalRequest(params: {
@@ -531,42 +592,41 @@ export class FeedbackLoopStore implements FeedbackLoopStoreApi {
     toolName?: string;
     toolCallId?: string;
   }): Promise<FeedbackRequestSnapshot> {
-    const snapshot = await this.loadRequest(params.requestId);
-    const allowedStatuses: FeedbackRequestStatus[] =
-      params.phase === "direction" ? ["WAITING_DIRECTION_APPROVAL"] : ["WAITING_RESULT_APPROVAL"];
-    assertStatus(snapshot.request.status, allowedStatuses, "feedback.approval.request");
-    const targetVersion =
-      params.phase === "direction"
-        ? snapshot.request.currentDirectionVersion
-        : snapshot.request.currentResultVersion;
-    if (targetVersion <= 0) {
-      throw new Error(`no ${params.phase} version exists for this request`);
-    }
-    const existingPending = snapshot.approvals.find(
-      (approval) =>
-        approval.phase === params.phase &&
-        approval.targetVersion === targetVersion &&
-        approval.status === "pending",
-    );
-    if (existingPending) {
-      throw new Error(
-        `pending ${params.phase} approval already exists for version ${targetVersion}: ${existingPending.id}`,
+    return await this.mutateRequest(params.requestId, (snapshot) => {
+      const allowedStatuses: FeedbackRequestStatus[] =
+        params.phase === "direction" ? ["WAITING_DIRECTION_APPROVAL"] : ["WAITING_RESULT_APPROVAL"];
+      assertStatus(snapshot.request.status, allowedStatuses, "feedback.approval.request");
+      const targetVersion =
+        params.phase === "direction"
+          ? snapshot.request.currentDirectionVersion
+          : snapshot.request.currentResultVersion;
+      if (targetVersion <= 0) {
+        throw new Error(`no ${params.phase} version exists for this request`);
+      }
+      const existingPending = snapshot.approvals.find(
+        (approval) =>
+          approval.phase === params.phase &&
+          approval.targetVersion === targetVersion &&
+          approval.status === "pending",
       );
-    }
-    snapshot.approvals.push({
-      id: params.approvalId,
-      phase: params.phase,
-      targetVersion,
-      title: params.title,
-      description: params.description,
-      status: "pending",
-      ...(params.toolName ? { toolName: params.toolName } : {}),
-      ...(params.toolCallId ? { toolCallId: params.toolCallId } : {}),
-      createdAt: nowIso(),
+      if (existingPending) {
+        throw new Error(
+          `pending ${params.phase} approval already exists for version ${targetVersion}: ${existingPending.id}`,
+        );
+      }
+      snapshot.approvals.push({
+        id: params.approvalId,
+        phase: params.phase,
+        targetVersion,
+        title: params.title,
+        description: params.description,
+        status: "pending",
+        ...(params.toolName ? { toolName: params.toolName } : {}),
+        ...(params.toolCallId ? { toolCallId: params.toolCallId } : {}),
+        createdAt: nowIso(),
+      });
+      snapshot.request.updatedAt = nowIso();
     });
-    snapshot.request.updatedAt = nowIso();
-    await this.saveRequest(snapshot);
-    return snapshot;
   }
 
   async replaceApprovalRequestId(params: {
@@ -574,26 +634,25 @@ export class FeedbackLoopStore implements FeedbackLoopStoreApi {
     currentApprovalId: string;
     nextApprovalId: string;
   }): Promise<FeedbackRequestSnapshot> {
-    const snapshot = await this.loadRequest(params.requestId);
-    if (params.currentApprovalId === params.nextApprovalId) {
-      return snapshot;
-    }
-    const approval = snapshot.approvals.find((entry) => entry.id === params.currentApprovalId);
-    if (!approval) {
-      throw new Error(`approval not found: ${params.currentApprovalId}`);
-    }
-    if (approval.status !== "pending") {
-      throw new Error(
-        `approval ${params.currentApprovalId} cannot be replaced because it is ${approval.status}`,
-      );
-    }
-    if (snapshot.approvals.some((entry) => entry.id === params.nextApprovalId)) {
-      throw new Error(`approval already exists: ${params.nextApprovalId}`);
-    }
-    approval.id = params.nextApprovalId;
-    snapshot.request.updatedAt = nowIso();
-    await this.saveRequest(snapshot);
-    return snapshot;
+    return await this.mutateRequest(params.requestId, (snapshot) => {
+      if (params.currentApprovalId === params.nextApprovalId) {
+        return;
+      }
+      const approval = snapshot.approvals.find((entry) => entry.id === params.currentApprovalId);
+      if (!approval) {
+        throw new Error(`approval not found: ${params.currentApprovalId}`);
+      }
+      if (approval.status !== "pending") {
+        throw new Error(
+          `approval ${params.currentApprovalId} cannot be replaced because it is ${approval.status}`,
+        );
+      }
+      if (snapshot.approvals.some((entry) => entry.id === params.nextApprovalId)) {
+        throw new Error(`approval already exists: ${params.nextApprovalId}`);
+      }
+      approval.id = params.nextApprovalId;
+      snapshot.request.updatedAt = nowIso();
+    });
   }
 
   async resolveApproval(params: {
@@ -602,19 +661,18 @@ export class FeedbackLoopStore implements FeedbackLoopStoreApi {
     status: "approved" | "denied" | "timed_out" | "unavailable" | "cancelled";
     gatewayDecision?: FeedbackApprovalGatewayDecision;
   }): Promise<FeedbackRequestSnapshot> {
-    const snapshot = await this.loadRequest(params.requestId);
-    const approval = snapshot.approvals.find((entry) => entry.id === params.approvalId);
-    if (!approval) {
-      throw new Error(`approval not found: ${params.approvalId}`);
-    }
-    approval.status = params.status;
-    approval.resolvedAt = nowIso();
-    if (params.gatewayDecision) {
-      approval.gatewayDecision = params.gatewayDecision;
-    }
-    snapshot.request.updatedAt = nowIso();
-    await this.saveRequest(snapshot);
-    return snapshot;
+    return await this.mutateRequest(params.requestId, (snapshot) => {
+      const approval = snapshot.approvals.find((entry) => entry.id === params.approvalId);
+      if (!approval) {
+        throw new Error(`approval not found: ${params.approvalId}`);
+      }
+      approval.status = params.status;
+      approval.resolvedAt = nowIso();
+      if (params.gatewayDecision) {
+        approval.gatewayDecision = params.gatewayDecision;
+      }
+      snapshot.request.updatedAt = nowIso();
+    });
   }
 
   close(): void {

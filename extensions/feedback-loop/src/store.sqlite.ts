@@ -3,6 +3,7 @@ import { chmodSync, existsSync, mkdirSync } from "node:fs";
 import { createRequire } from "node:module";
 import path from "node:path";
 import type { DatabaseSync, StatementSync } from "node:sqlite";
+import type { FeedbackLoopStoreApi } from "./store.js";
 import type {
   FeedbackApprovalGatewayDecision,
   FeedbackApprovalPhase,
@@ -14,7 +15,6 @@ import type {
   FeedbackResultDecision,
 } from "./types.js";
 import { isFeedbackRevisionCategory } from "./types.js";
-import type { FeedbackLoopStoreApi } from "./store.js";
 
 const require = createRequire(import.meta.url);
 
@@ -238,7 +238,7 @@ function createStatements(db: DatabaseSync): FeedbackStoreStatements {
         snapshot_json
       FROM feedback_requests
       WHERE session_key = ?
-      ORDER BY created_at ASC, request_id ASC
+      ORDER BY created_at ASC, rowid ASC
     `),
     selectLatestRequest: db.prepare(`
       SELECT
@@ -257,7 +257,7 @@ function createStatements(db: DatabaseSync): FeedbackStoreStatements {
         snapshot_json
       FROM feedback_requests
       WHERE session_key = ?
-      ORDER BY updated_at DESC, request_id DESC
+      ORDER BY updated_at DESC, rowid DESC
       LIMIT 1
     `),
     selectLatestActiveRequest: db.prepare(`
@@ -278,7 +278,7 @@ function createStatements(db: DatabaseSync): FeedbackStoreStatements {
       FROM feedback_requests
       WHERE session_key = ?
         AND status NOT IN ('DONE', 'CANCELLED')
-      ORDER BY updated_at DESC, request_id DESC
+      ORDER BY updated_at DESC, rowid DESC
       LIMIT 1
     `),
     upsertRequest: db.prepare(`
@@ -337,7 +337,9 @@ function parseSnapshotRow(row: FeedbackRequestRow | undefined): FeedbackRequestS
     snapshot = JSON.parse(row.snapshot_json) as FeedbackRequestSnapshot;
   } catch (error) {
     const message = error instanceof Error ? error.message : "unknown parse error";
-    throw new Error(`failed to parse feedback request snapshot ${row.request_id}: ${message}`, { cause: error });
+    throw new Error(`failed to parse feedback request snapshot ${row.request_id}: ${message}`, {
+      cause: error,
+    });
   }
   return normalizeSnapshot({
     ...snapshot,
@@ -468,11 +470,11 @@ export class FeedbackLoopSqliteStore implements FeedbackLoopStoreApi {
     sessionKey: string;
     includeClosed?: boolean;
   }): Promise<FeedbackRequestSnapshot | null> {
-    const row = (params.includeClosed === true
-      ? this.statements.selectLatestRequest.get(params.sessionKey)
-      : this.statements.selectLatestActiveRequest.get(params.sessionKey)) as
-      | FeedbackRequestRow
-      | undefined;
+    const row = (
+      params.includeClosed === true
+        ? this.statements.selectLatestRequest.get(params.sessionKey)
+        : this.statements.selectLatestActiveRequest.get(params.sessionKey)
+    ) as FeedbackRequestRow | undefined;
     return parseSnapshotRow(row);
   }
 
@@ -535,7 +537,11 @@ export class FeedbackLoopSqliteStore implements FeedbackLoopStoreApi {
     decidedBy?: string;
   }): Promise<FeedbackRequestSnapshot> {
     const snapshot = this.loadRequest(params.requestId);
-    assertStatus(snapshot.request.status, ["WAITING_DIRECTION_APPROVAL"], "feedback.direction.decide");
+    assertStatus(
+      snapshot.request.status,
+      ["WAITING_DIRECTION_APPROVAL"],
+      "feedback.direction.decide",
+    );
     const version = snapshot.request.currentDirectionVersion;
     if (version <= 0) {
       throw new Error("no direction proposal exists for this request");
@@ -572,7 +578,11 @@ export class FeedbackLoopSqliteStore implements FeedbackLoopStoreApi {
     issues?: string[];
   }): Promise<FeedbackRequestSnapshot> {
     const snapshot = this.loadRequest(params.requestId);
-    assertStatus(snapshot.request.status, ["EXECUTING", "INTERNAL_REVIEW"], "feedback.result.publish");
+    assertStatus(
+      snapshot.request.status,
+      ["EXECUTING", "INTERNAL_REVIEW"],
+      "feedback.result.publish",
+    );
     if (params.content !== undefined) {
       assertJsonSerializable(params.content, "content");
     }

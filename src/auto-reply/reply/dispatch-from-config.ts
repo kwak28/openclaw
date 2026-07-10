@@ -48,6 +48,10 @@ import {
   shouldAttemptTtsPayload,
 } from "../../tts/tts-config.js";
 import { INTERNAL_MESSAGE_CHANNEL, normalizeMessageChannel } from "../../utils/message-channel.js";
+import {
+  normalizeGrillMeAssistantReplyText,
+  shouldSuppressGrillMeBlockReply,
+} from "../grill-me-core.js";
 import type { FinalizedMsgContext } from "../templating.js";
 import { normalizeVerboseLevel } from "../thinking.js";
 import {
@@ -56,10 +60,6 @@ import {
   type GetReplyOptions,
   type ReplyPayload,
 } from "../types.js";
-import {
-  normalizeGrillMeAssistantReplyText,
-  shouldSuppressGrillMeBlockReply,
-} from "../grill-me-core.js";
 import {
   createInternalHookEvent,
   loadSessionStore,
@@ -597,7 +597,11 @@ export async function dispatchReplyFromConfig(params: {
         mode: sessionStoreEntry.entry?.chatMode,
         text: payload.text,
         inboundText:
-          ctx.BodyStripped ?? ctx.BodyForCommands ?? ctx.CommandBody ?? ctx.RawBody ?? ctx.Body,
+          (ctx as FinalizedMsgContext & { BodyStripped?: string }).BodyStripped ??
+          ctx.BodyForCommands ??
+          ctx.CommandBody ??
+          ctx.RawBody ??
+          ctx.Body,
       });
       const deliveryPayload =
         normalizedText !== payload.text ? { ...payload, text: normalizedText } : payload;

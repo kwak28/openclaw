@@ -55,6 +55,11 @@ When the mode is `optional` or `enabled` and Kakao provides `userRequest.callbac
 
 The final response is posted to the one-time callback URL. Callback URLs are treated as secrets and are not logged.
 
+Callback delivery accepts HTTPS URLs only and uses pinned DNS/SSRF checks. Configure
+`channels.kakao.callbackAllowedHosts` with DNS suffixes such as `callback.kakao.com`; each entry
+allows that host and its subdomains. Production startup fails when callback mode is active and
+this allowlist is empty.
+
 Callback timing is bounded for the short-lived callback URL:
 
 - `callbackTurnTimeoutMs`: default/cap 50000

@@ -2,12 +2,30 @@ import fs from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 import { describe, expect, it } from "vitest";
-import {
-  appendAutomationApprovalDecision,
-  redactText,
-} from "./automation-ledger.js";
+import { appendAutomationApprovalDecision, redactText } from "./automation-ledger.js";
 
 describe("automation ledger", () => {
+  it("does not write unless a ledger root is explicitly configured", async () => {
+    const previousRoot = process.env.AUTOMATION_LEDGER_ROOT;
+    delete process.env.AUTOMATION_LEDGER_ROOT;
+    try {
+      await appendAutomationApprovalDecision({
+        kind: "exec",
+        approvalId: "disabled-by-default",
+        decision: "allow-once",
+        resolvedBy: null,
+        nowMs: Date.parse("2026-05-26T10:00:00.000Z"),
+        request: { command: "echo safe" },
+      });
+    } finally {
+      if (previousRoot === undefined) {
+        delete process.env.AUTOMATION_LEDGER_ROOT;
+      } else {
+        process.env.AUTOMATION_LEDGER_ROOT = previousRoot;
+      }
+    }
+  });
+
   it("appends redacted OpenClaw approval decisions", async () => {
     const tmp = await fs.mkdtemp(path.join(os.tmpdir(), "openclaw-ledger-"));
     await appendAutomationApprovalDecision({
@@ -64,9 +82,38 @@ describe("automation ledger", () => {
       "TOKEN=<REDACTED> password:<REDACTED>",
     );
   });
+
+  it("serializes concurrent approval and event records per ledger root", async () => {
+    const tmp = await fs.mkdtemp(path.join(os.tmpdir(), "openclaw-ledger-order-"));
+    await Promise.all(
+      Array.from({ length: 20 }, (_, index) =>
+        appendAutomationApprovalDecision({
+          kind: "exec",
+          approvalId: `approval-${index}`,
+          decision: "allow-once",
+          resolvedBy: null,
+          nowMs: Date.parse("2026-05-26T10:00:00.000Z") + index,
+          ledgerRoot: tmp,
+          request: { command: `echo ${index}` },
+        }),
+      ),
+    );
+
+    const approvals = await readJsonl(path.join(tmp, "approvals.jsonl"));
+    const events = await readJsonl(path.join(tmp, "events.jsonl"));
+    expect(approvals.map((entry) => entry.approval_id)).toEqual(
+      Array.from({ length: 20 }, (_, index) => `approval-${index}`),
+    );
+    expect(events.map((entry) => entry.approval_id)).toEqual(
+      Array.from({ length: 20 }, (_, index) => `approval-${index}`),
+    );
+  });
 });
 
 async function readJsonl(filePath: string): Promise<Array<Record<string, unknown>>> {
   const text = await fs.readFile(filePath, "utf8");
-  return text.trim().split(/\r?\n/u).map((line) => JSON.parse(line));
+  return text
+    .trim()
+    .split(/\r?\n/u)
+    .map((line) => JSON.parse(line));
 }

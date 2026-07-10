@@ -42,6 +42,7 @@ export type KakaoConfig = {
   callbackTurnTimeoutMs?: number;
   callbackPostTimeoutMs?: number;
   callbackOverallDeadlineMs?: number;
+  callbackAllowedHosts?: string[];
   capabilities?: {
     simpleText?: boolean;
     quickReplies?: boolean;

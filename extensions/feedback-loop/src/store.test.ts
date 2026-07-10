@@ -133,6 +133,81 @@ describe("FeedbackLoopStore", () => {
     expect(latest?.request.id).toBe(newer.request.id);
   });
 
+  it("serializes concurrent request mutations without losing versions", async () => {
+    const store = await createStore();
+    const secondStore = new FeedbackLoopStore(store.rootDir);
+    const created = await store.createRequest({
+      agentId: "main",
+      sessionKey: "agent:main:webchat:concurrent-request",
+      question: "Concurrently refine this direction",
+    });
+
+    await Promise.all(
+      Array.from({ length: 12 }, (_, index) =>
+        (index % 2 === 0 ? store : secondStore).proposeDirection({
+          requestId: created.request.id,
+          summary: `Direction ${index}`,
+        }),
+      ),
+    );
+
+    const persisted = await store.getRequest(created.request.id);
+    expect(persisted.request.currentDirectionVersion).toBe(12);
+    expect(persisted.directions).toHaveLength(12);
+    expect(new Set(persisted.directions.map((entry) => entry.version)).size).toBe(12);
+  });
+
+  it("serializes concurrent session-index updates", async () => {
+    const store = await createStore();
+    const secondStore = new FeedbackLoopStore(store.rootDir);
+    const sessionKey = "agent:main:webchat:concurrent-session-index";
+    const created = await Promise.all(
+      Array.from({ length: 16 }, (_, index) =>
+        (index % 2 === 0 ? store : secondStore).createRequest({
+          agentId: "main",
+          sessionKey,
+          question: `Question ${index}`,
+        }),
+      ),
+    );
+
+    const persisted = await store.listSessionRequests(sessionKey);
+    expect(persisted).toHaveLength(16);
+    expect(new Set(persisted.map((entry) => entry.request.id))).toEqual(
+      new Set(created.map((entry) => entry.request.id)),
+    );
+  });
+
+  (process.platform === "win32" ? it.skip : it)(
+    "shares mutexes across symlink aliases of the same store root",
+    async () => {
+      const store = await createStore();
+      const aliasRoot = `${store.rootDir}-alias`;
+      const fs = await import("node:fs/promises");
+      await fs.symlink(store.rootDir, aliasRoot, "dir");
+      tempDirs.add(aliasRoot);
+      const aliasStore = new FeedbackLoopStore(aliasRoot);
+      const created = await store.createRequest({
+        agentId: "main",
+        sessionKey: "agent:main:webchat:symlink-alias",
+        question: "Preserve both writes",
+      });
+
+      await Promise.all(
+        Array.from({ length: 10 }, (_, index) =>
+          (index % 2 === 0 ? store : aliasStore).proposeDirection({
+            requestId: created.request.id,
+            summary: `Alias direction ${index}`,
+          }),
+        ),
+      );
+
+      const persisted = await store.getRequest(created.request.id);
+      expect(persisted.directions).toHaveLength(10);
+      expect(persisted.request.currentDirectionVersion).toBe(10);
+    },
+  );
+
   it("stores approval request metadata separately from direction and result decisions", async () => {
     const store = await createStore();
     const created = await store.createRequest({

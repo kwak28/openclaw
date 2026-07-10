@@ -206,7 +206,7 @@ describe("Kakao chatbot skill adapter", () => {
     const outputs = response.template?.outputs ?? [];
     expect(outputs).toHaveLength(3);
     expect(outputs.every((entry) => entry.simpleText.text.length <= 1000)).toBe(true);
-    expect(response.template?.quickReplies?.[0]?.messageText).toBe("계속");
+    expect(response.template?.quickReplies?.[0]).toMatchObject({ messageText: "계속" });
     expect(store.get("kakao:test-session", 1_800_000_000_001)?.remainingChunks).toHaveLength(1);
   });
 
@@ -377,6 +377,90 @@ describe("Kakao chatbot skill adapter", () => {
     expect(raw).toContain(userHash);
     expect(raw).not.toContain("persistent-user");
     expect(createLocalKakaoPairingStore(storePath).has(userHash)).toBe(true);
+  });
+
+  it("loads pairing state once and flushes lastSeenAt at most once per five minutes", () => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), "openclaw-kakao-pairing-cache-"));
+    const storePath = path.join(dir, "kakao-pairing.json");
+    const userHash = hashOpaqueId("cached-user");
+    const createdAt = 1_800_000_000_000;
+    createLocalKakaoPairingStore(storePath).add(userHash, createdAt);
+
+    let now = createdAt;
+    let scheduledFlush: (() => void) | undefined;
+    const store = createLocalKakaoPairingStore(storePath, {
+      nowMs: () => now,
+      scheduleFlush: (flush) => {
+        scheduledFlush = flush;
+      },
+    });
+    const initial = fs.readFileSync(storePath, "utf8");
+    expect(store.has(userHash)).toBe(true);
+    now += 4 * 60_000;
+    expect(store.has(userHash)).toBe(true);
+    expect(fs.readFileSync(storePath, "utf8")).toBe(initial);
+
+    now += 60_000;
+    expect(store.has(userHash)).toBe(true);
+    expect(fs.readFileSync(storePath, "utf8")).toBe(initial);
+    scheduledFlush?.();
+    const flushed = fs.readFileSync(storePath, "utf8");
+    expect(flushed).not.toBe(initial);
+
+    fs.writeFileSync(storePath, "corrupt-after-start", "utf8");
+    now += 60_000;
+    expect(store.has(userHash)).toBe(true);
+    expect(fs.readFileSync(storePath, "utf8")).toBe("corrupt-after-start");
+  });
+
+  it("fails closed on malformed pairing state without overwriting it", () => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), "openclaw-kakao-pairing-invalid-"));
+    const storePath = path.join(dir, "kakao-pairing.json");
+    const malformed = '{"version":1,"paired":[{"userHash":"incomplete"}]}\n';
+    fs.writeFileSync(storePath, malformed, "utf8");
+
+    expect(() => createLocalKakaoPairingStore(storePath)).toThrow("invalid record");
+    expect(fs.readFileSync(storePath, "utf8")).toBe(malformed);
+  });
+
+  it("does not publish a new pairing in memory when atomic persistence fails", () => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), "openclaw-kakao-pairing-rollback-"));
+    const storePath = path.join(dir, "kakao-pairing.json");
+    const existingHash = hashOpaqueId("existing-pairing");
+    const rejectedHash = hashOpaqueId("rejected-pairing");
+    const store = createLocalKakaoPairingStore(storePath);
+    store.add(existingHash, 1_800_000_000_000);
+    fs.unlinkSync(storePath);
+    fs.mkdirSync(storePath);
+
+    expect(() => store.add(rejectedHash, 1_800_000_000_001)).toThrow();
+    expect(store.has(rejectedHash)).toBe(false);
+  });
+
+  it("contains deferred lastSeen flush errors and keeps the record dirty for retry", () => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), "openclaw-kakao-pairing-flush-error-"));
+    const storePath = path.join(dir, "kakao-pairing.json");
+    const userHash = hashOpaqueId("flush-error-user");
+    const createdAt = 1_800_000_000_000;
+    createLocalKakaoPairingStore(storePath).add(userHash, createdAt);
+
+    let now = createdAt;
+    const scheduled: Array<() => void> = [];
+    const errors: unknown[] = [];
+    const store = createLocalKakaoPairingStore(storePath, {
+      nowMs: () => now,
+      scheduleFlush: (flush) => scheduled.push(flush),
+      onFlushError: (error) => errors.push(error),
+    });
+    expect(store.has(userHash)).toBe(true);
+    now += 5 * 60_000;
+    fs.unlinkSync(storePath);
+    fs.mkdirSync(storePath);
+
+    expect(() => scheduled.shift()?.()).not.toThrow();
+    expect(errors).toHaveLength(1);
+    expect(scheduled).toHaveLength(1);
+    expect(store.has(userHash)).toBe(true);
   });
 
   it("uses KAKAO_ID_HASH_SECRET for HMAC hashing", () => {

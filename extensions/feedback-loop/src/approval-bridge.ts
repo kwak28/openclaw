@@ -147,9 +147,7 @@ function defaultApprovalTitle(params: {
 }): string {
   const base =
     params.phase === "direction" ? "Direction approval required" : "Result approval required";
-  const title = params.snapshot.request.title
-    ? `${base}: ${params.snapshot.request.title}`
-    : base;
+  const title = params.snapshot.request.title ? `${base}: ${params.snapshot.request.title}` : base;
   return truncateForApproval(title, MAX_APPROVAL_TITLE_LENGTH);
 }
 
@@ -192,7 +190,9 @@ export async function performFeedbackApproval(params: {
   description?: string;
 }): Promise<FeedbackApprovalOutcome> {
   const timeoutMs =
-    typeof params.timeoutMs === "number" && Number.isFinite(params.timeoutMs) && params.timeoutMs > 0
+    typeof params.timeoutMs === "number" &&
+    Number.isFinite(params.timeoutMs) &&
+    params.timeoutMs > 0
       ? Math.trunc(params.timeoutMs)
       : DEFAULT_APPROVAL_TIMEOUT_MS;
   const waitForDecision = params.waitForDecision !== false;
@@ -219,7 +219,7 @@ export async function performFeedbackApproval(params: {
 
   let requestResult: PluginApprovalRequestResult | undefined;
   try {
-    requestResult = await callGatewayTool<PluginApprovalRequestResult>(
+    requestResult = await callGatewayTool(
       "plugin.approval.request",
       { timeoutMs: timeoutMs + APPROVAL_REQUEST_TIMEOUT_SLACK_MS },
       {
@@ -282,10 +282,15 @@ export async function performFeedbackApproval(params: {
       status: "cancelled",
     });
     const message = error instanceof Error ? error.message : String(error);
-    throw new Error(`failed to persist approval request ${approvalId}: ${message}`, { cause: error });
+    throw new Error(`failed to persist approval request ${approvalId}: ${message}`, {
+      cause: error,
+    });
   }
 
-  const hasImmediateDecision = Object.prototype.hasOwnProperty.call(requestResult ?? {}, "decision");
+  const hasImmediateDecision = Object.prototype.hasOwnProperty.call(
+    requestResult ?? {},
+    "decision",
+  );
   const immediateDecision = hasImmediateDecision ? requestResult?.decision : undefined;
   if (immediateDecision === null) {
     snapshot = await resolveApprovalBestEffort({
@@ -301,7 +306,11 @@ export async function performFeedbackApproval(params: {
     };
   }
 
-  if (immediateDecision === "allow-once" || immediateDecision === "allow-always" || immediateDecision === "deny") {
+  if (
+    immediateDecision === "allow-once" ||
+    immediateDecision === "allow-always" ||
+    immediateDecision === "deny"
+  ) {
     const outcome = mapGatewayDecisionToStatus(immediateDecision);
     snapshot = await resolveApprovalBestEffort({
       store: params.store,

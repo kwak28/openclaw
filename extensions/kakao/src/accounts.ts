@@ -43,11 +43,34 @@ function capPositive(value: number | undefined, fallback: number, cap: number): 
   return Math.min(value, cap);
 }
 
+function normalizeCallbackAllowedHosts(values: string[] | undefined): string[] {
+  const hosts = new Set<string>();
+  for (const entry of values ?? []) {
+    const host = entry.trim().toLowerCase().replace(/\.+$/u, "");
+    if (!host) {
+      continue;
+    }
+    if (
+      host === "*" ||
+      host.includes("://") ||
+      host.includes("/") ||
+      host.includes("@") ||
+      host.includes(":") ||
+      !/^[a-z0-9](?:[a-z0-9.-]*[a-z0-9])?$/u.test(host) ||
+      host.includes("..")
+    ) {
+      throw new Error("Kakao callbackAllowedHosts entries must be DNS hostnames or IPv4 addresses");
+    }
+    hosts.add(host);
+  }
+  return [...hosts];
+}
+
 function resolveMergedKakaoAccountConfig(cfg: CoreConfig, accountId: string): KakaoConfig {
   const accounts = cfg.channels?.kakao?.accounts
     ? Object.fromEntries(
-        Object.entries(cfg.channels.kakao.accounts).filter((entry): entry is [string, KakaoConfig] =>
-          Boolean(entry[1]),
+        Object.entries(cfg.channels.kakao.accounts).filter(
+          (entry): entry is [string, KakaoConfig] => Boolean(entry[1]),
         ),
       )
     : undefined;
@@ -102,7 +125,10 @@ export function resolveKakaoAccount(params: {
       textChunkLimit: Math.min(merged.textChunkLimit ?? DEFAULT_TEXT_CHUNK_LIMIT, 1000),
       skillPath: merged.skillPath?.trim() || DEFAULT_KAKAO_SKILL_PATH,
       healthPath: merged.healthPath?.trim() || DEFAULT_KAKAO_HEALTH_PATH,
-      syncTimeoutMs: Math.min(merged.syncTimeoutMs ?? DEFAULT_SYNC_TIMEOUT_MS, DEFAULT_SYNC_TIMEOUT_MS),
+      syncTimeoutMs: Math.min(
+        merged.syncTimeoutMs ?? DEFAULT_SYNC_TIMEOUT_MS,
+        DEFAULT_SYNC_TIMEOUT_MS,
+      ),
       callbackTimeoutMs: capPositive(
         merged.callbackTimeoutMs,
         DEFAULT_CALLBACK_OVERALL_DEADLINE_MS,
@@ -123,6 +149,7 @@ export function resolveKakaoAccount(params: {
         DEFAULT_CALLBACK_OVERALL_DEADLINE_MS,
         DEFAULT_CALLBACK_OVERALL_DEADLINE_MS,
       ),
+      callbackAllowedHosts: normalizeCallbackAllowedHosts(merged.callbackAllowedHosts),
       nonMentionBehavior:
         merged.nonMentionBehavior ?? (production ? "reject-message" : DEFAULT_NON_MENTION_BEHAVIOR),
       capabilities: {

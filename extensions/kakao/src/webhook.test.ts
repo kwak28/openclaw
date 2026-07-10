@@ -1,4 +1,5 @@
 import http from "node:http";
+import type { LookupFn } from "openclaw/plugin-sdk/ssrf-runtime";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { resolveKakaoAccount } from "./accounts.js";
 import {
@@ -7,6 +8,7 @@ import {
   extractKakaoInvocation,
   hashOpaqueId,
 } from "./adapter.js";
+import type { CoreConfig, KakaoSkillPayload } from "./types.js";
 import {
   assertKakaoProductionSecurity,
   createKakaoSkillHttpHandler,
@@ -16,9 +18,12 @@ import {
   processKakaoSkillPayload,
   redactKakaoOperationalError,
 } from "./webhook.js";
-import type { CoreConfig, KakaoSkillPayload } from "./types.js";
 
 const servers: http.Server[] = [];
+
+function createPublicLookup(): LookupFn {
+  return vi.fn(async () => [{ address: "93.184.216.34", family: 4 }]) as unknown as LookupFn;
+}
 
 function samplePayload(text = "클로야 테스트해줘"): KakaoSkillPayload {
   return {
@@ -64,12 +69,14 @@ async function startServer(handler: http.RequestListener): Promise<string> {
 
 afterEach(async () => {
   await Promise.all(
-    servers.splice(0).map(
-      (server) =>
-        new Promise<void>((resolve, reject) =>
-          server.close((error) => (error ? reject(error) : resolve())),
-        ),
-    ),
+    servers
+      .splice(0)
+      .map(
+        (server) =>
+          new Promise<void>((resolve, reject) =>
+            server.close((error) => (error ? reject(error) : resolve())),
+          ),
+      ),
   );
 });
 
@@ -183,6 +190,67 @@ describe("Kakao skill HTTP integration", () => {
     expect(dispatchTurn).not.toHaveBeenCalled();
   });
 
+  it("rejects non-HTTPS and non-allowlisted callback URLs before dispatch", async () => {
+    const account = resolveKakaoAccount({
+      cfg: {
+        channels: {
+          kakao: {
+            enabled: true,
+            dmPolicy: "open",
+            callbackAllowedHosts: ["callback.example"],
+          },
+        },
+      },
+      env: {},
+    });
+    const dispatchTurn = vi.fn(async () => "must not run");
+
+    for (const callbackUrl of [
+      "http://callback.example/insecure",
+      "https://callback.example.evil.test/not-allowed",
+    ]) {
+      const payload = samplePayload();
+      (payload.userRequest as Record<string, unknown>).callbackUrl = callbackUrl;
+      const result = await processKakaoSkillPayload({
+        payload,
+        account,
+        dispatchTurn,
+        pairingStore: createMemoryKakaoPairingStore(),
+        env: {},
+      });
+      expect(result.shouldUseCallback).not.toBe(true);
+      expect(JSON.stringify(result.response)).toContain("보안 정책");
+    }
+    expect(dispatchTurn).not.toHaveBeenCalled();
+  });
+
+  it("allows an allowlisted callback host and its subdomains", async () => {
+    const account = resolveKakaoAccount({
+      cfg: {
+        channels: {
+          kakao: {
+            enabled: true,
+            dmPolicy: "open",
+            callbackAllowedHosts: ["callback.example"],
+          },
+        },
+      },
+      env: {},
+    });
+    const payload = samplePayload();
+    (payload.userRequest as Record<string, unknown>).callbackUrl =
+      "https://nested.callback.example/one-time";
+
+    const result = await processKakaoSkillPayload({
+      payload,
+      account,
+      dispatchTurn: vi.fn(async () => "later"),
+      pairingStore: createMemoryKakaoPairingStore(),
+      env: {},
+    });
+    expect(result.shouldUseCallback).toBe(true);
+  });
+
   it("returns a short response before sync timeout when callback is disabled", async () => {
     const account = resolveKakaoAccount({
       cfg: {
@@ -205,7 +273,7 @@ describe("Kakao skill HTTP integration", () => {
       payload,
       account,
       dispatchTurn: vi.fn(
-        () => new Promise((resolve) => setTimeout(() => resolve("late response"), 50)),
+        () => new Promise<string>((resolve) => setTimeout(() => resolve("late response"), 50)),
       ),
       pairingStore: createMemoryKakaoPairingStore(),
       env: {},
@@ -444,6 +512,52 @@ describe("Kakao skill HTTP integration", () => {
     expect(account.config.callbackOverallDeadlineMs).toBeLessThanOrEqual(55_000);
   });
 
+  it("blocks callback delivery when pinned DNS resolves to a private address", async () => {
+    const account = resolveKakaoAccount({
+      cfg: {
+        channels: {
+          kakao: {
+            enabled: true,
+            dmPolicy: "open",
+            callbackAllowedHosts: ["callback.example"],
+            callbackTurnTimeoutMs: 50,
+            callbackPostTimeoutMs: 50,
+            callbackOverallDeadlineMs: 100,
+          },
+        },
+      },
+      env: {},
+    });
+    const payload = samplePayload();
+    (payload.userRequest as Record<string, unknown>).callbackUrl =
+      "https://callback.example/one-time";
+    const fetchImpl = vi.fn(async () => new Response(null, { status: 200 }));
+    const onCallbackFailure = vi.fn();
+    const privateLookup = vi.fn(async () => [
+      { address: "127.0.0.1", family: 4 },
+    ]) as unknown as LookupFn;
+    const baseUrl = await startServer(
+      createKakaoSkillHttpHandler({
+        account,
+        dispatchTurn: vi.fn(async () => "callback response"),
+        fetchImpl,
+        callbackLookupFn: privateLookup,
+        pairingStore: createMemoryKakaoPairingStore(),
+        env: {},
+        onCallbackFailure,
+      }),
+    );
+
+    await fetch(`${baseUrl}/channels/kakao/skill`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(payload),
+    });
+
+    await vi.waitFor(() => expect(onCallbackFailure).toHaveBeenCalled());
+    expect(fetchImpl).not.toHaveBeenCalled();
+  });
+
   it("separates callback dispatch timeout from callback POST timeout", async () => {
     const account = resolveKakaoAccount({
       cfg: {
@@ -466,7 +580,7 @@ describe("Kakao skill HTTP integration", () => {
     const baseUrl = await startServer(
       createKakaoSkillHttpHandler({
         account,
-        dispatchTurn: vi.fn(() => new Promise(() => undefined)),
+        dispatchTurn: vi.fn(() => new Promise<string>(() => undefined)),
         pairingStore: createMemoryKakaoPairingStore(),
         env: {},
         onCallbackFailure: dispatchFailure,
@@ -492,9 +606,8 @@ describe("Kakao skill HTTP integration", () => {
           expect(abortSignal).toBeInstanceOf(AbortSignal);
           return "callback response";
         }),
-        fetchImpl: vi.fn(
-          () => new Promise(() => undefined),
-        ),
+        fetchImpl: vi.fn(() => new Promise<{ ok: boolean; status: number }>(() => undefined)),
+        callbackLookupFn: createPublicLookup(),
         pairingStore: createMemoryKakaoPairingStore(),
         env: {},
         onCallbackFailure: postFailure,
@@ -539,6 +652,7 @@ describe("Kakao skill HTTP integration", () => {
         fetchImpl: vi.fn(async () => {
           throw new Error("failed https://callback.example/secret-path token=abc123");
         }),
+        callbackLookupFn: createPublicLookup(),
         pairingStore: createMemoryKakaoPairingStore(),
         env: {},
         onCallbackFailure,
@@ -556,12 +670,18 @@ describe("Kakao skill HTTP integration", () => {
     await vi.waitFor(() => {
       expect(onCallbackFailure).toHaveBeenCalled();
     });
-    expect(String(onCallbackFailure.mock.calls[0]?.[0]?.message)).not.toContain(
-      "callback.example",
-    );
+    expect(String(onCallbackFailure.mock.calls[0]?.[0]?.message)).not.toContain("callback.example");
     expect(redactKakaoOperationalError(new Error("boom https://callback.example/x"))).not.toContain(
       "callback.example",
     );
+    expect(
+      redactKakaoOperationalError(
+        new Error("Blocked hostname (not in allowlist): callback.example"),
+      ),
+    ).not.toContain("callback.example");
+    expect(
+      redactKakaoOperationalError(new Error("Unable to resolve hostname: callback.example")),
+    ).not.toContain("callback.example");
   });
 
   it("applies access checks before dangerous command approval checks", async () => {
@@ -635,6 +755,23 @@ describe("Kakao skill HTTP integration", () => {
         NODE_ENV: "production",
         KAKAO_SKILL_PATH_SECRET: "path-secret",
         KAKAO_ID_HASH_SECRET: "hash-secret",
+      }),
+    ).not.toThrow();
+
+    const productionEnv = {
+      NODE_ENV: "production",
+      KAKAO_SKILL_PATH_SECRET: "path-secret",
+      KAKAO_ID_HASH_SECRET: "hash-secret",
+    };
+    expect(() =>
+      assertKakaoProductionSecurity(productionEnv, {
+        capabilities: { callback: "enabled" },
+      }),
+    ).toThrow("callbackAllowedHosts");
+    expect(() =>
+      assertKakaoProductionSecurity(productionEnv, {
+        capabilities: { callback: "enabled" },
+        callbackAllowedHosts: ["callback.example"],
       }),
     ).not.toThrow();
   });

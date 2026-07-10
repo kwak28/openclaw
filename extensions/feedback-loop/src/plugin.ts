@@ -1,6 +1,6 @@
 import type { OpenClawPluginApi } from "../api.js";
-import { createFeedbackDocumentTool } from "./document-tool.js";
 import { createFeedbackDirectionTool } from "./direction-tool.js";
+import { createFeedbackDocumentTool } from "./document-tool.js";
 import { FEEDBACK_LOOP_AGENT_GUIDANCE } from "./prompt-guidance.js";
 import { createFeedbackRequestTool } from "./request-tool.js";
 import { createFeedbackResultTool } from "./result-tool.js";
@@ -34,12 +34,8 @@ export function registerFeedbackLoopPlugin(api: OpenClawPluginApi): void {
   });
 
   if (shouldInjectPromptGuidance(api.pluginConfig)) {
-    api.registerHook(
-      "before_prompt_build",
-      async () => ({
-        prependSystemContext: FEEDBACK_LOOP_AGENT_GUIDANCE,
-      }),
-      { name: "feedback-loop-prompt-guidance" },
-    );
+    api.on("before_prompt_build", async () => ({
+      prependSystemContext: FEEDBACK_LOOP_AGENT_GUIDANCE,
+    }));
   }
 }

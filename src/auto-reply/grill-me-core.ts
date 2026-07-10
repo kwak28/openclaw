@@ -23,8 +23,11 @@ const GRILL_ME_EMPTY_DECISION_LABEL_KO = "이 결정";
 const GRILL_ME_THINK_BLOCK_RE = /<think>[\s\S]*?<\/think>/gi;
 const GRILL_ME_THINK_TAG_RE = /<\/?think>/gi;
 const GRILL_ME_FINAL_QUESTION_RE = /[?？]\s*$/;
+const GRILL_ME_QUESTION_MARK_RE = /[?？]/g;
 const GRILL_ME_LEAKED_INBOUND_META_RE =
-  /(?:^|\n)(?:Conversation info \(untrusted metadata\):|Sender \(untrusted metadata\):|Thread starter \(untrusted, for context\):|Replied message \(untrusted, for context\):|Forwarded message context \(untrusted metadata\):|Chat history since last reply \(untrusted, for context\):)/;
+  /(?:^|\n)\s*(?:(?:>\s*|[-*+]\s+|#{1,6}\s+|\*{1,2}\s*|_{1,2}\s*))*?(?:\[[^\]\n]{1,160}\]\s*)?(?:Conversation info \(untrusted metadata\):|Sender \(untrusted metadata\):|Thread starter \(untrusted, for context\):|Replied message \(untrusted, for context\):|Forwarded message context \(untrusted metadata\):|Chat history since last reply \(untrusted, for context\):)/i;
+const GRILL_ME_LEAKED_ENVELOPE_RE =
+  /(?:^|\n)\s*(?:(?:>\s*|[-*+]\s+|#{1,6}\s+|\*{1,2}\s*|_{1,2}\s*))*?\[[^\]\n]*(?:(?:message|chat|sender|user|thread|channel)[_ -]?id|timestamp|elapsed[_ -]?time|(?:mon|tue|wed|thu|fri|sat|sun)\b|\d{4}-\d{2}-\d{2})[^\]\n]*\]\s*(?:\n|$)/i;
 const GRILL_ME_COMMAND_PREFIX_RE = /^\/grill[-_]me(?:\s+(?:on|status|off))?\s*/i;
 const GRILL_ME_SMOKE_PREFIX_RE = /^스모크\s*테스트\s*:\s*/;
 const GRILL_ME_SOFT_INSTRUCTION_RE =
@@ -101,6 +104,13 @@ function cleanGrillMeAssistantReplyText(text: string): string {
   return text.replace(GRILL_ME_THINK_BLOCK_RE, "").replace(GRILL_ME_THINK_TAG_RE, "").trim();
 }
 
+function hasExactlyOneFinalQuestion(text: string): boolean {
+  return (
+    GRILL_ME_FINAL_QUESTION_RE.test(text) &&
+    (text.match(GRILL_ME_QUESTION_MARK_RE)?.length ?? 0) === 1
+  );
+}
+
 export function normalizeGrillMeAssistantReplyText(params: {
   mode?: SessionChatMode;
   text?: string | null;
@@ -114,7 +124,8 @@ export function normalizeGrillMeAssistantReplyText(params: {
   if (
     !cleaned ||
     GRILL_ME_LEAKED_INBOUND_META_RE.test(cleaned) ||
-    !GRILL_ME_FINAL_QUESTION_RE.test(cleaned)
+    GRILL_ME_LEAKED_ENVELOPE_RE.test(cleaned) ||
+    !hasExactlyOneFinalQuestion(cleaned)
   ) {
     return resolveGrillMeFallbackQuestion(params.inboundText);
   }

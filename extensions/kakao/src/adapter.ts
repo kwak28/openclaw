@@ -18,7 +18,9 @@ const DEFAULT_MENTION_ALIASES = ["@dc-chat", "클로야", "/ask", "/질문", "/�
 const DEFAULT_ID_HASH_SECRET = "openclaw-kakao-dev-id-hash-secret";
 const DEFAULT_TEST_ID_HASH_SECRET = "openclaw-kakao-test-id-hash-secret";
 const DEFAULT_CONTINUATION_TTL_MS = 10 * 60_000;
-const SECRET_KEY_RE = /(?:secret|token|cookie|session|authorization|credential|callbackurl|callback_url|webhookurl|webhook_url)/iu;
+const KAKAO_PAIRING_LAST_SEEN_FLUSH_INTERVAL_MS = 5 * 60_000;
+const SECRET_KEY_RE =
+  /(?:secret|token|cookie|session|authorization|credential|callbackurl|callback_url|webhookurl|webhook_url)/iu;
 const CALLBACK_KEY_RE = /(?:callbackurl|callback_url)/iu;
 const ID_LIKE_KEY_RE =
   /(?:user.*id|appuserid|plusfriend|botuserkey|chat.*id|room.*id|group.*id|conversation.*id)/iu;
@@ -99,25 +101,31 @@ function readPairingRecords(storePath: string): Map<string, KakaoPairingRecord> 
   try {
     const raw = fs.readFileSync(storePath, "utf8");
     const parsed = JSON.parse(raw) as unknown;
-    if (!isRecord(parsed) || !Array.isArray(parsed.paired)) {
-      return new Map();
+    if (
+      !isRecord(parsed) ||
+      (parsed.version !== undefined && parsed.version !== 1) ||
+      !Array.isArray(parsed.paired)
+    ) {
+      throw new Error("Kakao pairing store has an invalid schema");
     }
     const records = new Map<string, KakaoPairingRecord>();
     for (const entry of parsed.paired) {
       if (
-        isRecord(entry) &&
-        typeof entry.userHash === "string" &&
-        typeof entry.createdAt === "string" &&
-        typeof entry.lastSeenAt === "string" &&
-        entry.source === "kakao"
+        !isRecord(entry) ||
+        typeof entry.userHash !== "string" ||
+        !entry.userHash ||
+        typeof entry.createdAt !== "string" ||
+        typeof entry.lastSeenAt !== "string" ||
+        entry.source !== "kakao"
       ) {
-        records.set(entry.userHash, {
-          userHash: entry.userHash,
-          createdAt: entry.createdAt,
-          lastSeenAt: entry.lastSeenAt,
-          source: "kakao",
-        });
+        throw new Error("Kakao pairing store contains an invalid record");
       }
+      records.set(entry.userHash, {
+        userHash: entry.userHash,
+        createdAt: entry.createdAt,
+        lastSeenAt: entry.lastSeenAt,
+        source: "kakao",
+      });
     }
     return records;
   } catch (error) {
@@ -136,39 +144,114 @@ function writePairingRecords(storePath: string, records: Map<string, KakaoPairin
       left.userHash.localeCompare(right.userHash),
     ),
   };
-  const tmpPath = `${storePath}.${process.pid}.tmp`;
-  fs.writeFileSync(tmpPath, `${JSON.stringify(body, null, 2)}\n`, { mode: 0o600 });
-  fs.renameSync(tmpPath, storePath);
+  const tmpPath = `${storePath}.${process.pid}.${crypto.randomUUID()}.tmp`;
+  let fd: number | undefined;
+  try {
+    fd = fs.openSync(tmpPath, "wx", 0o600);
+    fs.writeFileSync(fd, `${JSON.stringify(body, null, 2)}\n`, "utf8");
+    fs.fsyncSync(fd);
+    fs.closeSync(fd);
+    fd = undefined;
+    fs.renameSync(tmpPath, storePath);
+  } catch (error) {
+    if (fd !== undefined) {
+      fs.closeSync(fd);
+    }
+    try {
+      fs.unlinkSync(tmpPath);
+    } catch {
+      // Best-effort cleanup; preserve the original persistence error.
+    }
+    throw error;
+  }
 }
 
 export function createLocalKakaoPairingStore(
   storePath = defaultKakaoPairingStorePath(),
+  options: {
+    nowMs?: () => number;
+    lastSeenFlushIntervalMs?: number;
+    scheduleFlush?: (flush: () => void, delayMs: number) => void;
+    onFlushError?: (error: unknown) => void;
+  } = {},
 ): KakaoPairingStore {
+  let records = readPairingRecords(storePath);
+  const nowMs = options.nowMs ?? Date.now;
+  const flushIntervalMs =
+    options.lastSeenFlushIntervalMs ?? KAKAO_PAIRING_LAST_SEEN_FLUSH_INTERVAL_MS;
+  let lastFlushMs = nowMs();
+  let lastSeenDirty = false;
+  let flushScheduled = false;
+
+  const scheduleLastSeenFlush = (currentMs: number): void => {
+    lastSeenDirty = true;
+    if (flushScheduled) {
+      return;
+    }
+    flushScheduled = true;
+    const flush = () => {
+      flushScheduled = false;
+      if (!lastSeenDirty) {
+        return;
+      }
+      const flushNow = nowMs();
+      const remainingMs = lastFlushMs + flushIntervalMs - flushNow;
+      if (remainingMs > 0) {
+        scheduleLastSeenFlush(flushNow);
+        return;
+      }
+      try {
+        writePairingRecords(storePath, records);
+        lastSeenDirty = false;
+        lastFlushMs = flushNow;
+      } catch (error) {
+        lastSeenDirty = true;
+        lastFlushMs = flushNow;
+        try {
+          options.onFlushError?.(error);
+        } catch {
+          // Error reporting must never crash the gateway timer callback.
+        }
+        scheduleLastSeenFlush(flushNow);
+      }
+    };
+    const delayMs = Math.max(0, lastFlushMs + flushIntervalMs - currentMs);
+    if (options.scheduleFlush) {
+      options.scheduleFlush(flush, delayMs);
+      return;
+    }
+    const timer = setTimeout(flush, delayMs);
+    timer.unref?.();
+  };
+
   return {
     has: (userHash) => {
-      const records = readPairingRecords(storePath);
       const record = records.get(userHash);
       if (!record) {
         return false;
       }
+      const now = nowMs();
       records.set(userHash, {
         ...record,
-        lastSeenAt: new Date().toISOString(),
+        lastSeenAt: new Date(now).toISOString(),
       });
-      writePairingRecords(storePath, records);
+      scheduleLastSeenFlush(now);
       return true;
     },
     add: (userHash, nowMs = Date.now()) => {
-      const records = readPairingRecords(storePath);
       const now = new Date(nowMs).toISOString();
       const existing = records.get(userHash);
-      records.set(userHash, {
+      const nextRecords = new Map(records);
+      nextRecords.set(userHash, {
         userHash,
         createdAt: existing?.createdAt ?? now,
         lastSeenAt: now,
         source: "kakao",
       });
-      writePairingRecords(storePath, records);
+      writePairingRecords(storePath, nextRecords);
+      records = nextRecords;
+      lastSeenDirty = false;
+      lastFlushMs = nowMs;
     },
   };
 }
@@ -214,9 +297,7 @@ export function createMemoryKakaoContinuationStore(): KakaoContinuationStore {
 
 export function isKakaoProductionMode(env: NodeJS.ProcessEnv = process.env): boolean {
   return (
-    env.KAKAO_PRODUCTION === "1" ||
-    env.KAKAO_ENV === "production" ||
-    env.NODE_ENV === "production"
+    env.KAKAO_PRODUCTION === "1" || env.KAKAO_ENV === "production" || env.NODE_ENV === "production"
   );
 }
 
@@ -228,7 +309,9 @@ export function resolveKakaoIdHashSecret(env: NodeJS.ProcessEnv = process.env): 
   if (isKakaoProductionMode(env)) {
     throw new Error("KAKAO_ID_HASH_SECRET is required in production mode");
   }
-  return env.VITEST || env.NODE_ENV === "test" ? DEFAULT_TEST_ID_HASH_SECRET : DEFAULT_ID_HASH_SECRET;
+  return env.VITEST || env.NODE_ENV === "test"
+    ? DEFAULT_TEST_ID_HASH_SECRET
+    : DEFAULT_ID_HASH_SECRET;
 }
 
 export function hashOpaqueId(value: string, secret = resolveKakaoIdHashSecret()): string {
@@ -307,16 +390,6 @@ function stripInvocationPrefix(text: string, aliases: readonly string[]) {
   return { mentioned: false, text: trimmed };
 }
 
-function findFirstPathString(root: unknown, paths: Iterable<string>): string | undefined {
-  for (const path of paths) {
-    const value = readString(root, path);
-    if (value) {
-      return value;
-    }
-  }
-  return undefined;
-}
-
 function extractGroupId(payload: KakaoSkillPayload): {
   value?: string;
   kind?: NonNullable<KakaoNormalizedEvent["room"]>["kind"];
@@ -341,7 +414,10 @@ function extractGroupId(payload: KakaoSkillPayload): {
 }
 
 function sanitizeSessionSegment(value: string | undefined, fallback: string): string {
-  const cleaned = value?.trim().replace(/[^a-zA-Z0-9_.:-]/gu, "_").slice(0, 80);
+  const cleaned = value
+    ?.trim()
+    .replace(/[^a-zA-Z0-9_.:-]/gu, "_")
+    .slice(0, 80);
   return cleaned || fallback;
 }
 
@@ -368,12 +444,17 @@ function redactValueAtPath(value: unknown, path: string): unknown {
     (USER_ID_PATHS.has(path) || GROUP_ID_PATHS.has(path) || ID_LIKE_KEY_RE.test(key)) &&
     value != null
   ) {
-    return hashExternalId(String(value));
+    const serialized = typeof value === "string" ? value : JSON.stringify(value);
+    return hashExternalId(serialized ?? "");
   }
   return undefined;
 }
 
-export function redactKakaoPayload(value: unknown, path = "", redactedKeys: string[] = []): unknown {
+export function redactKakaoPayload(
+  value: unknown,
+  path = "",
+  redactedKeys: string[] = [],
+): unknown {
   const direct = redactValueAtPath(value, path);
   if (direct !== undefined) {
     redactedKeys.push(path);
@@ -529,10 +610,7 @@ export function extractKakaoInvocation(
   const timezone = readString(payload, "userRequest.timezone");
   const userIdRaw = readString(payload, "userRequest.user.id");
   const appUserIdRaw = readString(payload, "userRequest.user.properties.appUserId");
-  const plusfriendUserKeyRaw = readString(
-    payload,
-    "userRequest.user.properties.plusfriendUserKey",
-  );
+  const plusfriendUserKeyRaw = readString(payload, "userRequest.user.properties.plusfriendUserKey");
   const userType = readString(payload, "userRequest.user.type");
   const isFriend = readBoolean(payload, "userRequest.user.properties.isFriend");
   const botIdRaw = readString(payload, "bot.id");
@@ -925,6 +1003,7 @@ export function buildKakaoRejectionText(decision: KakaoAccessDecision): string {
     case "pairing-required":
       return "처음 쓰는 사용자라 pairing 필요함. /pair <code> 형식으로 먼저 연결해줘.";
   }
+  return "Kakao 접근 정책에 따라 요청이 거부됨.";
 }
 
 export function buildApprovalRequiredText(label: string): string {

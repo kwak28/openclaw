@@ -58,6 +58,7 @@ const KakaoCommonConfigSchema = z.object({
   callbackTurnTimeoutMs: z.number().positive().max(50_000).optional(),
   callbackPostTimeoutMs: z.number().positive().max(5_000).optional(),
   callbackOverallDeadlineMs: z.number().positive().max(55_000).optional(),
+  callbackAllowedHosts: z.array(z.string()).optional(),
   capabilities: KakaoCapabilitiesSchema.optional(),
   security: KakaoSecuritySchema.optional(),
 });

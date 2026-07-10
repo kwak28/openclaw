@@ -1,3 +1,4 @@
+import { execFileSync } from "node:child_process";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
@@ -84,6 +85,76 @@ beforeEach(async () => {
 });
 
 describe("agentCliCommand", () => {
+  it("reads a UTF-8 message from --message-file", async () => {
+    await withTempStore(async ({ dir }) => {
+      const messageFile = path.join(dir, "message.txt");
+      fs.writeFileSync(messageFile, "  hello from file  \n", "utf8");
+      mockGatewaySuccessReply();
+
+      await agentCliCommand({ messageFile, to: "+1555" }, runtime);
+
+      expect(callGateway).toHaveBeenCalledWith(
+        expect.objectContaining({
+          params: expect.objectContaining({ message: "hello from file" }),
+        }),
+      );
+    });
+  });
+
+  it("requires exactly one message input", async () => {
+    await withTempStore(async ({ dir }) => {
+      const messageFile = path.join(dir, "message.txt");
+      fs.writeFileSync(messageFile, "hello", "utf8");
+
+      await expect(agentCliCommand({ to: "+1555" }, runtime)).rejects.toThrow(
+        "Exactly one of --message or --message-file",
+      );
+      await expect(
+        agentCliCommand({ message: "hello", messageFile, to: "+1555" }, runtime),
+      ).rejects.toThrow("Exactly one of --message or --message-file");
+      expect(callGateway).not.toHaveBeenCalled();
+      expect(agentCommand).not.toHaveBeenCalled();
+    });
+  });
+
+  it("enforces valid UTF-8 and the 1 MiB file limit without exposing the path", async () => {
+    await withTempStore(async ({ dir }) => {
+      const invalidPath = path.join(dir, "secret-invalid-message.txt");
+      fs.writeFileSync(invalidPath, Buffer.from([0xc3, 0x28]));
+      const invalidError = await agentCliCommand({ messageFile: invalidPath, to: "+1555" }, runtime)
+        .then(() => undefined)
+        .catch((err: unknown) => err);
+      expect(String(invalidError)).toContain("valid UTF-8");
+      expect(String(invalidError)).not.toContain(invalidPath);
+
+      const oversizedPath = path.join(dir, "secret-oversized-message.txt");
+      fs.writeFileSync(oversizedPath, Buffer.alloc(1024 * 1024 + 1, 0x61));
+      const oversizedError = await agentCliCommand(
+        { messageFile: oversizedPath, to: "+1555" },
+        runtime,
+      )
+        .then(() => undefined)
+        .catch((err: unknown) => err);
+      expect(String(oversizedError)).toContain("1 MiB limit");
+      expect(String(oversizedError)).not.toContain(oversizedPath);
+    });
+  });
+
+  (process.platform === "win32" ? it.skip : it)(
+    "rejects a FIFO message input without waiting for a writer",
+    async () => {
+      await withTempStore(async ({ dir }) => {
+        const fifoPath = path.join(dir, "message.fifo");
+        execFileSync("mkfifo", [fifoPath]);
+
+        await expect(
+          agentCliCommand({ messageFile: fifoPath, to: "+1555" }, runtime),
+        ).rejects.toThrow("regular file");
+        expect(callGateway).not.toHaveBeenCalled();
+      });
+    },
+  );
+
   it("uses a timer-safe max gateway timeout when --timeout is 0", async () => {
     await withTempStore(async () => {
       mockGatewaySuccessReply();

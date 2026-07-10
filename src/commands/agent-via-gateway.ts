@@ -1,3 +1,5 @@
+import { constants } from "node:fs";
+import { open, stat } from "node:fs/promises";
 import { resolveSendableOutboundReplyParts } from "openclaw/plugin-sdk/reply-payload";
 import { listAgentIds } from "../agents/agent-scope.js";
 import { formatCliCommand } from "../cli/command-format.js";
@@ -33,9 +35,11 @@ type GatewayAgentResponse = {
 };
 
 const NO_GATEWAY_TIMEOUT_MS = 2_147_000_000;
+const MAX_MESSAGE_FILE_BYTES = 1024 * 1024;
 
 export type AgentCliOpts = {
-  message: string;
+  message?: string;
+  messageFile?: string;
   agent?: string;
   to?: string;
   sessionId?: string;
@@ -54,6 +58,75 @@ export type AgentCliOpts = {
   extraSystemPrompt?: string;
   local?: boolean;
 };
+
+class AgentMessageInputError extends Error {}
+
+export async function resolveAgentCliMessage(opts: Pick<AgentCliOpts, "message" | "messageFile">) {
+  const hasMessage = opts.message !== undefined;
+  const hasMessageFile = opts.messageFile !== undefined;
+  if (hasMessage === hasMessageFile) {
+    throw new AgentMessageInputError("Exactly one of --message or --message-file must be provided");
+  }
+
+  if (hasMessage) {
+    const body = opts.message?.trim() ?? "";
+    if (!body) {
+      throw new AgentMessageInputError("Message input must not be empty");
+    }
+    return body;
+  }
+
+  let handle: Awaited<ReturnType<typeof open>>;
+  try {
+    const initialStat = await stat(opts.messageFile ?? "");
+    if (!initialStat.isFile()) {
+      throw new AgentMessageInputError("--message-file must refer to a regular file");
+    }
+    if (initialStat.size > MAX_MESSAGE_FILE_BYTES) {
+      throw new AgentMessageInputError("--message-file exceeds the 1 MiB limit");
+    }
+    handle = await open(opts.messageFile ?? "", constants.O_RDONLY | constants.O_NONBLOCK);
+  } catch (err) {
+    if (err instanceof AgentMessageInputError) {
+      throw err;
+    }
+    throw new AgentMessageInputError("Unable to read --message-file");
+  }
+
+  let bytes: Buffer;
+  try {
+    const stat = await handle.stat();
+    if (!stat.isFile()) {
+      throw new AgentMessageInputError("--message-file must refer to a regular file");
+    }
+    if (stat.size > MAX_MESSAGE_FILE_BYTES) {
+      throw new AgentMessageInputError("--message-file exceeds the 1 MiB limit");
+    }
+    bytes = await handle.readFile();
+    if (bytes.byteLength > MAX_MESSAGE_FILE_BYTES) {
+      throw new AgentMessageInputError("--message-file exceeds the 1 MiB limit");
+    }
+  } catch (err) {
+    if (err instanceof AgentMessageInputError) {
+      throw err;
+    }
+    throw new AgentMessageInputError("Unable to read --message-file");
+  } finally {
+    await handle.close().catch(() => undefined);
+  }
+
+  let decoded: string;
+  try {
+    decoded = new TextDecoder("utf-8", { fatal: true }).decode(bytes);
+  } catch {
+    throw new AgentMessageInputError("--message-file must contain valid UTF-8");
+  }
+  const body = decoded.trim();
+  if (!body) {
+    throw new AgentMessageInputError("Message input must not be empty");
+  }
+  return body;
+}
 
 function parseTimeoutSeconds(opts: { cfg: ReturnType<typeof loadConfig>; timeout?: string }) {
   const raw =
@@ -86,11 +159,11 @@ function formatPayloadForLog(payload: {
   return lines.join("\n").trimEnd();
 }
 
-export async function agentViaGatewayCommand(opts: AgentCliOpts, runtime: RuntimeEnv) {
-  const body = (opts.message ?? "").trim();
-  if (!body) {
-    throw new Error("Message (--message) is required");
-  }
+async function agentViaGatewayWithResolvedMessage(
+  opts: AgentCliOpts & { message: string },
+  runtime: RuntimeEnv,
+) {
+  const body = opts.message;
   if (!opts.to && !opts.sessionId && !opts.agent) {
     throw new Error("Pass --to <E.164>, --session-id, or --agent to choose a session");
   }
@@ -179,9 +252,17 @@ export async function agentViaGatewayCommand(opts: AgentCliOpts, runtime: Runtim
   return response;
 }
 
+export async function agentViaGatewayCommand(opts: AgentCliOpts, runtime: RuntimeEnv) {
+  const message = await resolveAgentCliMessage(opts);
+  return await agentViaGatewayWithResolvedMessage({ ...opts, message }, runtime);
+}
+
 export async function agentCliCommand(opts: AgentCliOpts, runtime: RuntimeEnv, deps?: CliDeps) {
+  const message = await resolveAgentCliMessage(opts);
+  const resolvedOpts = { ...opts, message };
+  delete resolvedOpts.messageFile;
   const localOpts = {
-    ...opts,
+    ...resolvedOpts,
     agentId: opts.agent,
     replyAccountId: opts.replyAccount,
     cleanupBundleMcpOnRunEnd: opts.local === true,
@@ -191,7 +272,7 @@ export async function agentCliCommand(opts: AgentCliOpts, runtime: RuntimeEnv, d
   }
 
   try {
-    return await agentViaGatewayCommand(opts, runtime);
+    return await agentViaGatewayWithResolvedMessage(resolvedOpts, runtime);
   } catch (err) {
     runtime.error?.(`Gateway agent failed; falling back to embedded: ${String(err)}`);
     return await agentCommand(localOpts, runtime, deps);
