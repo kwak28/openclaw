@@ -18,6 +18,7 @@ import {
   completeWithPreparedSimpleCompletionModel,
   prepareSimpleCompletionModelForAgent,
 } from "../agents/simple-completion-runtime.js";
+import { splitTrailingAuthProfile } from "../agents/model-ref-profile.js";
 import { resolveUtilityModelRefForAgent } from "../agents/utility-model.js";
 import type { OpenClawConfig } from "../config/types.openclaw.js";
 import { logVerbose } from "../globals.js";
@@ -296,17 +297,24 @@ export async function generateToolCallTitles(params: {
   // default declared by the SESSION's effective provider (per-session model
   // overrides included), so titles stay on the provider the session already
   // talks to; never the primary model itself.
-  const modelRef = resolveUtilityModelRefForAgent({
+  const resolvedRef = resolveUtilityModelRefForAgent({
     cfg: params.cfg,
     agentId: params.agentId,
     primaryProvider: params.sessionPrimaryProvider,
   });
-  if (!modelRef) {
+  if (!resolvedRef) {
     logVerbose(
       "chat-tool-titles: utility routing is disabled or has no derived small-model default; skipping titles",
     );
     return {};
   }
+  // The resolved ref can carry the agent primary's trailing @profile, and an
+  // embedded profile outranks preferredProfile during preparation. Rewrite it
+  // so a profile-isolated session never bills or leaks through the agent's
+  // default credential.
+  const modelRef = params.sessionAuthProfile
+    ? `${splitTrailingAuthProfile(resolvedRef).model}@${params.sessionAuthProfile}`
+    : resolvedRef;
   const keysByItemId = new Map(items.map((item) => [item.id, cacheKeyFor(item)] as const));
   const titles = readCachedTitles(params.agentId, keysByItemId);
   const missing = items.filter((item) => !titles.has(item.id));

@@ -147,6 +147,9 @@ describe("generateToolCallTitles", () => {
   it("keeps the session auth profile on the utility completion", async () => {
     mockPreparedModel();
     mockCompletionTitles({ "item-1": "Checked repo status" });
+    // The resolver may append the agent primary's profile; the session's
+    // profile must replace it so preparation cannot pick the wrong credential.
+    resolveUtilityModelRefForAgent.mockReturnValue("openai/gpt-test@default");
     const cfg = {} satisfies OpenClawConfig;
 
     await generateToolCallTitles({
@@ -157,7 +160,7 @@ describe("generateToolCallTitles", () => {
     });
 
     expect(prepareSimpleCompletionModelForAgent).toHaveBeenCalledWith(
-      expect.objectContaining({ preferredProfile: "work" }),
+      expect.objectContaining({ modelRef: "openai/gpt-test@work", preferredProfile: "work" }),
     );
   });
 
