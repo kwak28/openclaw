@@ -101,7 +101,11 @@ vi.mock("../commands/models/shared.js", () => ({
   }),
 }));
 
-vi.mock("../config/model-input.js", () => ({
+vi.mock("../config/model-input.js", async (importOriginal) => ({
+  // Keep every real export so this mock cannot poison sibling files that load
+  // the real model-selection chain in shared-registry (compact/isolate=false)
+  // runs; only the primary-value resolver is stubbed.
+  ...(await importOriginal<typeof import("../config/model-input.js")>()),
   resolveAgentModelPrimaryValue: (model?: string | { primary?: string }) =>
     typeof model === "string" ? model : model?.primary,
 }));

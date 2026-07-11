@@ -215,7 +215,15 @@ async function flushTitleQueue(): Promise<void> {
     }
     if (changed) {
       titlesVersion += 1;
-      head.notify?.();
+      // Split panes can contribute rows for the same session to one batch;
+      // every contributing pane must repaint, not just the head's.
+      const notified = new Set<() => void>();
+      for (const item of batch) {
+        if (item.notify && !notified.has(item.notify)) {
+          notified.add(item.notify);
+          item.notify();
+        }
+      }
     }
   } catch {
     // Gateway without the method, no usable cheap model, transient errors:
