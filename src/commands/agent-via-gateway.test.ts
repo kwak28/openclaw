@@ -404,6 +404,22 @@ describe("agentCliCommand", () => {
     expect(callGateway).not.toHaveBeenCalled();
   });
 
+  it("rejects a blank message-file option before dispatch", async () => {
+    await expect(
+      agentCliCommand({ messageFile: " ", sessionKey: "agent:main:incident-42" }, runtime),
+    ).rejects.toThrow("--message-file must not be empty");
+    expect(callGateway).not.toHaveBeenCalled();
+    expect(agentCommand).not.toHaveBeenCalled();
+  });
+
+  it("rejects missing message inputs before dispatch", async () => {
+    await expect(
+      agentCliCommand({ sessionKey: "agent:main:incident-42" }, runtime),
+    ).rejects.toThrow("Missing message");
+    expect(callGateway).not.toHaveBeenCalled();
+    expect(agentCommand).not.toHaveBeenCalled();
+  });
+
   it("reports missing message files before dispatch", async () => {
     await withTempStore(async ({ dir }) => {
       const messageFile = path.join(dir, "missing.md");
