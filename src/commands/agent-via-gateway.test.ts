@@ -1,4 +1,5 @@
 // Agent via gateway tests cover gateway-backed agent command dispatch and session loading.
+import { execFileSync, spawn } from "node:child_process";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
@@ -127,6 +128,17 @@ function requireRecord(value: unknown, label: string): Record<string, unknown> {
   return value as Record<string, unknown>;
 }
 
+async function captureMessageFileError(messageFile: string): Promise<Error> {
+  try {
+    await agentCliCommand({ messageFile, sessionKey: "agent:main:incident-42" }, runtime);
+  } catch (err) {
+    expect(err).toBeInstanceOf(Error);
+    expect((err as Error).cause).toBeUndefined();
+    return err as Error;
+  }
+  throw new Error("expected message-file input to fail");
+}
+
 function createSignalProcess() {
   type SignalName = "SIGINT" | "SIGTERM";
   const listeners = new Map<SignalName, Set<() => void>>();
@@ -251,6 +263,7 @@ beforeEach(() => {
 afterEach(() => {
   vi.unstubAllEnvs();
   agentViaGatewayTesting.setGatewayAbortRetryDelaysMsForTests();
+  agentViaGatewayTesting.setMessageFileReadHookForTests();
   loggingState.forceConsoleToStderr = originalForceConsoleToStderr;
 });
 
@@ -381,10 +394,10 @@ describe("agentCliCommand", () => {
     });
   });
 
-  it("rejects inline and file messages together", async () => {
+  it.each(["task.md", " "])("rejects inline and file messages together", async (messageFile) => {
     await expect(
       agentCliCommand(
-        { message: "inline", messageFile: "task.md", sessionKey: "agent:main:incident-42" },
+        { message: "inline", messageFile, sessionKey: "agent:main:incident-42" },
         runtime,
       ),
     ).rejects.toThrow("Use either --message or --message-file, not both");
@@ -395,10 +408,12 @@ describe("agentCliCommand", () => {
     await withTempStore(async ({ dir }) => {
       const messageFile = path.join(dir, "missing.md");
 
-      await expect(
-        agentCliCommand({ messageFile, sessionKey: "agent:main:incident-42" }, runtime),
-      ).rejects.toThrow("Message file not found");
+      const error = await captureMessageFileError(messageFile);
+
+      expect(String(error)).toContain("Message file not found");
+      expect(String(error)).not.toContain(messageFile);
       expect(callGateway).not.toHaveBeenCalled();
+      expect(agentCommand).not.toHaveBeenCalled();
     });
   });
 
@@ -407,12 +422,201 @@ describe("agentCliCommand", () => {
       const messageFile = path.join(dir, "task.bin");
       fs.writeFileSync(messageFile, Buffer.from([0xff]));
 
-      await expect(
-        agentCliCommand({ messageFile, sessionKey: "agent:main:incident-42" }, runtime),
-      ).rejects.toThrow("Message file must be valid UTF-8");
+      const error = await captureMessageFileError(messageFile);
+
+      expect(String(error)).toContain("Message file must be valid UTF-8");
+      expect(String(error)).not.toContain(messageFile);
       expect(callGateway).not.toHaveBeenCalled();
+      expect(agentCommand).not.toHaveBeenCalled();
     });
   });
+
+  it("accepts a message file exactly at the 1 MiB byte limit", async () => {
+    await withTempStore(async ({ dir }) => {
+      const messageFile = path.join(dir, "message.txt");
+      const messageBody = "a".repeat(1024 * 1024);
+      fs.writeFileSync(messageFile, messageBody, "utf8");
+      mockGatewaySuccessReply();
+
+      await agentCliCommand({ messageFile, sessionKey: "agent:main:incident-42" }, runtime);
+
+      const request = requireRecord(requireFirstCallArg(callGateway, "gateway"), "gateway request");
+      const params = requireRecord(request.params, "gateway request params");
+      expect(params.message).toBe(messageBody);
+    });
+  });
+
+  it.runIf(process.platform !== "win32")(
+    "accepts a relative symlink chain to a regular message file",
+    async () => {
+      await withTempStore(async ({ dir }) => {
+        const targetFile = path.join(dir, "target.txt");
+        const intermediateLink = path.join(dir, "intermediate-link.txt");
+        const messageFile = path.join(dir, "message-link.txt");
+        fs.writeFileSync(targetFile, "message through symlink", "utf8");
+        fs.symlinkSync(path.basename(targetFile), intermediateLink);
+        fs.symlinkSync(path.basename(intermediateLink), messageFile);
+        mockGatewaySuccessReply();
+
+        await agentCliCommand({ messageFile, sessionKey: "agent:main:incident-42" }, runtime);
+
+        const request = requireRecord(
+          requireFirstCallArg(callGateway, "gateway"),
+          "gateway request",
+        );
+        const params = requireRecord(request.params, "gateway request params");
+        expect(params.message).toBe("message through symlink");
+      });
+    },
+  );
+
+  it("rejects an oversized message file without exposing its path", async () => {
+    await withTempStore(async ({ dir }) => {
+      const messageFile = path.join(dir, "secret-oversized-message.txt");
+      fs.writeFileSync(messageFile, Buffer.alloc(1024 * 1024 + 1, 0x61));
+
+      const error = await captureMessageFileError(messageFile);
+
+      expect(String(error)).toContain("1 MiB limit");
+      expect(String(error)).not.toContain(messageFile);
+      expect(callGateway).not.toHaveBeenCalled();
+      expect(agentCommand).not.toHaveBeenCalled();
+    });
+  });
+
+  it("rejects a directory message input without exposing its path", async () => {
+    await withTempStore(async ({ dir }) => {
+      const error = await captureMessageFileError(dir);
+
+      expect(String(error)).toContain("regular file");
+      expect(String(error)).not.toContain(dir);
+      expect(callGateway).not.toHaveBeenCalled();
+      expect(agentCommand).not.toHaveBeenCalled();
+    });
+  });
+
+  it.runIf(process.platform !== "win32")("rejects a character-device message input", async () => {
+    const messageFile = "/dev/zero";
+
+    const error = await captureMessageFileError(messageFile);
+
+    expect(String(error)).toContain("regular file");
+    expect(String(error)).not.toContain(messageFile);
+    expect(callGateway).not.toHaveBeenCalled();
+    expect(agentCommand).not.toHaveBeenCalled();
+  });
+
+  it("rejects a message file replaced before open", async () => {
+    await withTempStore(async ({ dir }) => {
+      const messageFile = path.join(dir, "secret-message.txt");
+      const originalFile = path.join(dir, "original-message.txt");
+      fs.writeFileSync(messageFile, "original", "utf8");
+      agentViaGatewayTesting.setMessageFileReadHookForTests((phase) => {
+        if (phase !== "before-open") {
+          return;
+        }
+        fs.renameSync(messageFile, originalFile);
+        fs.writeFileSync(messageFile, "replacement", "utf8");
+      });
+
+      const error = await captureMessageFileError(messageFile);
+
+      expect(String(error)).toContain("changed before it could be read");
+      expect(String(error)).not.toContain(messageFile);
+      expect(callGateway).not.toHaveBeenCalled();
+      expect(agentCommand).not.toHaveBeenCalled();
+    });
+  });
+
+  it("rejects a message file that grows after descriptor validation", async () => {
+    await withTempStore(async ({ dir }) => {
+      const messageFile = path.join(dir, "growing-message.txt");
+      fs.writeFileSync(messageFile, "a", "utf8");
+      agentViaGatewayTesting.setMessageFileReadHookForTests((phase) => {
+        if (phase === "before-read") {
+          fs.appendFileSync(messageFile, Buffer.alloc(1024 * 1024, 0x61));
+        }
+      });
+
+      const error = await captureMessageFileError(messageFile);
+
+      expect(String(error)).toContain("1 MiB limit");
+      expect(String(error)).not.toContain(messageFile);
+      expect(callGateway).not.toHaveBeenCalled();
+      expect(agentCommand).not.toHaveBeenCalled();
+    });
+  });
+
+  it("rejects an empty message file without exposing its path", async () => {
+    await withTempStore(async ({ dir }) => {
+      const messageFile = path.join(dir, "secret-empty-message.txt");
+      fs.writeFileSync(messageFile, "", "utf8");
+
+      const error = await captureMessageFileError(messageFile);
+
+      expect(String(error)).toContain("Message file is empty");
+      expect(String(error)).not.toContain(messageFile);
+      expect(callGateway).not.toHaveBeenCalled();
+      expect(agentCommand).not.toHaveBeenCalled();
+    });
+  });
+
+  it.runIf(process.platform !== "win32")(
+    "rejects a FIFO message input without waiting for a writer",
+    async () => {
+      await withTempStore(async ({ dir }) => {
+        const messageFile = path.join(dir, "message.fifo");
+        const originalFile = path.join(dir, "original-message.txt");
+        fs.writeFileSync(messageFile, "original", "utf8");
+        agentViaGatewayTesting.setMessageFileReadHookForTests((phase) => {
+          if (phase !== "before-open") {
+            return;
+          }
+          fs.renameSync(messageFile, originalFile);
+          execFileSync("mkfifo", [messageFile]);
+        });
+
+        const rescueMarker = path.join(dir, "fifo-rescue-used");
+        const rescueWriter = spawn(
+          process.execPath,
+          [
+            "-e",
+            `const fs = require("node:fs");
+const [fifoPath, markerPath] = process.argv.slice(1);
+setTimeout(() => {
+  fs.writeFileSync(markerPath, "used");
+  fs.open(fifoPath, "w", (error, fd) => {
+    if (error) process.exit(1);
+    try { fs.writeSync(fd, "x"); } finally { fs.closeSync(fd); }
+    process.exit(0);
+  });
+}, 3000);
+setTimeout(() => process.exit(2), 10000);`,
+            messageFile,
+            rescueMarker,
+          ],
+          { stdio: "ignore" },
+        );
+        try {
+          const error = await captureMessageFileError(messageFile);
+
+          expect(fs.existsSync(rescueMarker)).toBe(false);
+          expect(String(error)).toContain("regular file");
+          expect(String(error)).not.toContain(messageFile);
+          expect(callGateway).not.toHaveBeenCalled();
+          expect(agentCommand).not.toHaveBeenCalled();
+        } finally {
+          const rescueExit = new Promise<void>((resolve) => {
+            rescueWriter.once("exit", () => resolve());
+          });
+          if (rescueWriter.exitCode === null && rescueWriter.signalCode === null) {
+            rescueWriter.kill("SIGKILL");
+            await rescueExit;
+          }
+        }
+      });
+    },
+  );
 
   it.each(["/new", "/RESET", "/reset check status"] as const)(
     "uses backend admin authority for %s gateway commands",

@@ -1,6 +1,7 @@
 // Gateway-first agent CLI implementation with embedded fallback for local/runtime failures.
 import { randomUUID } from "node:crypto";
-import { readFile } from "node:fs/promises";
+import { constants as fsConstants, type Stats } from "node:fs";
+import { open, stat } from "node:fs/promises";
 import { TextDecoder } from "node:util";
 import { resolveTimerTimeoutMs } from "@openclaw/normalization-core/number-coercion";
 import { normalizeOptionalString } from "@openclaw/normalization-core/string-coerce";
@@ -28,6 +29,8 @@ import {
 import { isGatewaySecretRefUnavailableError } from "../gateway/credentials.js";
 import { ADMIN_SCOPE } from "../gateway/operator-scopes.js";
 import { createAbortError } from "../infra/abort-signal.js";
+import { readFileDescriptorBounded } from "../infra/file-descriptor-read.js";
+import { sameFileIdentity } from "../infra/fs-safe-advanced.js";
 import { parseStrictNonNegativeInteger } from "../infra/parse-finite-number.js";
 import { routeLogsToStderr } from "../logging/console.js";
 import {
@@ -108,10 +111,23 @@ type AgentGatewayCallIdentity = Pick<
 >;
 type AgentSessionModule = typeof import("./agent/session.js");
 type AgentSessionModuleLoader = () => Promise<AgentSessionModule>;
+type AgentMessageFileReadPhase = "before-open" | "before-read";
+type AgentMessageFileReadHook = (phase: AgentMessageFileReadPhase) => void | Promise<void>;
 
 const AGENT_CLI_SIGNALS: readonly AgentCliSignal[] = ["SIGINT", "SIGTERM"];
 const GATEWAY_ABORT_RETRY_DELAYS_MS = [50, 150, 300, 600] as const;
 const GATEWAY_ABORT_REQUEST_TIMEOUT_MS = 2_000;
+const MAX_MESSAGE_FILE_BYTES = 1024 * 1024;
+const FS_CONSTANTS_WITH_OPTIONAL_OPEN_GUARDS = fsConstants as typeof fsConstants & {
+  O_NONBLOCK?: number;
+  O_NOCTTY?: number;
+};
+const MESSAGE_FILE_OPEN_FLAGS =
+  FS_CONSTANTS_WITH_OPTIONAL_OPEN_GUARDS.O_NONBLOCK === undefined
+    ? undefined
+    : fsConstants.O_RDONLY |
+      FS_CONSTANTS_WITH_OPTIONAL_OPEN_GUARDS.O_NONBLOCK |
+      (FS_CONSTANTS_WITH_OPTIONAL_OPEN_GUARDS.O_NOCTTY ?? 0);
 const AGENT_CLI_SIGNAL_EXIT_CODES: Record<AgentCliSignal, number> = {
   SIGINT: 130,
   SIGTERM: 143,
@@ -136,6 +152,7 @@ const replyPayloadModuleLoader = createLazyPromiseLoader(
   { cacheRejections: true },
 );
 let gatewayAbortRetryDelaysMsForTests: readonly number[] | undefined;
+let agentMessageFileReadHookForTests: AgentMessageFileReadHook | undefined;
 
 function resolveGatewayAbortRetryDelaysMs(): readonly number[] {
   return gatewayAbortRetryDelaysMsForTests ?? GATEWAY_ABORT_RETRY_DELAYS_MS;
@@ -151,7 +168,7 @@ async function loadRuntimeConfig(): Promise<OpenClawConfig> {
 
 const loadReplyPayloadModule = replyPayloadModuleLoader.load;
 
-/** Test-only hooks for resetting lazy imports and shortening retry timing. */
+/** Test-only hooks for resetting dependencies and controlling boundary timing. */
 export const agentViaGatewayTesting = {
   resetLazyImportsForTests(): void {
     embeddedAgentCommandLoader.clear();
@@ -159,6 +176,7 @@ export const agentViaGatewayTesting = {
     runtimeConfigModuleLoader.clear();
     replyPayloadModuleLoader.clear();
     agentSessionModuleLoader = defaultAgentSessionModuleLoader;
+    agentMessageFileReadHookForTests = undefined;
   },
   setAgentSessionModuleLoaderForTests(loader: AgentSessionModuleLoader): void {
     agentSessionModuleCache.clear();
@@ -167,6 +185,9 @@ export const agentViaGatewayTesting = {
   resolveGatewayAgentTimeoutMs,
   setGatewayAbortRetryDelaysMsForTests(delays?: readonly number[]): void {
     gatewayAbortRetryDelaysMsForTests = delays;
+  },
+  setMessageFileReadHookForTests(hook?: AgentMessageFileReadHook): void {
+    agentMessageFileReadHookForTests = hook;
   },
 };
 
@@ -182,30 +203,82 @@ function missingAgentMessageError(): Error {
   );
 }
 
-function formatMessageFileReadFailure(messageFile: string, err: unknown): string {
-  const code =
-    typeof (err as { code?: unknown })?.code === "string" ? (err as { code: string }).code : "";
+function formatMessageFileReadFailure(err: unknown): string {
+  const code = (err as NodeJS.ErrnoException | undefined)?.code;
   if (code === "ENOENT") {
-    return `Message file not found: ${messageFile}`;
+    return "Message file not found.";
   }
   if (code === "EISDIR") {
-    return `Message file is a directory: ${messageFile}`;
+    return "Message file must refer to a regular file.";
   }
-  const message = err instanceof Error ? err.message : String(err);
-  return `Unable to read message file ${messageFile}: ${message}`;
+  return "Unable to read message file.";
 }
 
 async function readAgentMessageFile(messageFile: string): Promise<string> {
+  if (MESSAGE_FILE_OPEN_FLAGS === undefined) {
+    throw new Error("Unable to read message file safely on this platform.");
+  }
+
+  let pathStat: Stats;
+  try {
+    pathStat = await stat(messageFile);
+  } catch (err) {
+    // oxlint-disable-next-line preserve-caught-error -- Raw filesystem causes can expose the caller's message-file path.
+    throw new Error(formatMessageFileReadFailure(err));
+  }
+  if (!pathStat.isFile()) {
+    throw new Error("Message file must refer to a regular file.");
+  }
+  if (pathStat.size > MAX_MESSAGE_FILE_BYTES) {
+    throw new Error("Message file exceeds the 1 MiB limit.");
+  }
+
+  await agentMessageFileReadHookForTests?.("before-open");
+  let handle: Awaited<ReturnType<typeof open>>;
+  try {
+    handle = await open(messageFile, MESSAGE_FILE_OPEN_FLAGS);
+  } catch (err) {
+    // oxlint-disable-next-line preserve-caught-error -- Raw filesystem causes can expose the caller's message-file path.
+    throw new Error(formatMessageFileReadFailure(err));
+  }
+
   let buffer: Buffer;
   try {
-    buffer = await readFile(messageFile);
-  } catch (err) {
-    throw new Error(formatMessageFileReadFailure(messageFile, err), { cause: err });
+    let fileStat: Awaited<ReturnType<typeof handle.stat>>;
+    try {
+      fileStat = await handle.stat();
+    } catch {
+      // oxlint-disable-next-line preserve-caught-error -- Raw filesystem causes can expose the caller's message-file path.
+      throw new Error("Unable to read message file.");
+    }
+    if (!fileStat.isFile()) {
+      throw new Error("Message file must refer to a regular file.");
+    }
+    if (!sameFileIdentity(pathStat, fileStat)) {
+      throw new Error("Message file changed before it could be read.");
+    }
+    if (fileStat.size > MAX_MESSAGE_FILE_BYTES) {
+      throw new Error("Message file exceeds the 1 MiB limit.");
+    }
+    await agentMessageFileReadHookForTests?.("before-read");
+    try {
+      buffer = await readFileDescriptorBounded(handle.fd, MAX_MESSAGE_FILE_BYTES);
+    } catch (err) {
+      if (err instanceof RangeError) {
+        // oxlint-disable-next-line preserve-caught-error -- The bounded reader error can expose its byte-level read context.
+        throw new Error("Message file exceeds the 1 MiB limit.");
+      }
+      // oxlint-disable-next-line preserve-caught-error -- Raw filesystem causes can expose the caller's message-file path.
+      throw new Error("Unable to read message file.");
+    }
+  } finally {
+    await handle.close().catch(() => undefined);
   }
+
   try {
     return MESSAGE_FILE_DECODER.decode(buffer).replace(/^\uFEFF/, "");
   } catch {
-    throw new Error(`Message file must be valid UTF-8: ${messageFile}`);
+    throw new Error("Message file must be valid UTF-8.");
   }
 }
 
@@ -213,7 +286,7 @@ async function resolveAgentMessageOpts(opts: AgentCliOpts): Promise<AgentDispatc
   const { messageFile: rawMessageFile, ...rest } = opts;
   const messageFile = rawMessageFile?.trim();
   const hasInlineMessage = opts.message !== undefined;
-  if (hasInlineMessage && messageFile) {
+  if (hasInlineMessage && rawMessageFile !== undefined) {
     throw new Error("Use either --message or --message-file, not both.");
   }
   if (rawMessageFile !== undefined && !messageFile) {
@@ -222,7 +295,7 @@ async function resolveAgentMessageOpts(opts: AgentCliOpts): Promise<AgentDispatc
   if (messageFile) {
     const message = await readAgentMessageFile(messageFile);
     if (!message.trim()) {
-      throw new Error(`Message file is empty: ${messageFile}`);
+      throw new Error("Message file is empty.");
     }
     return { ...rest, message };
   }
