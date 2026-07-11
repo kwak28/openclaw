@@ -68,7 +68,7 @@ describe("generateToolCallTitles", () => {
 
   it("generates titles keyed by item id", async () => {
     mockPreparedModel();
-    mockCompletionTitles({ "item-1": "Checked repo status", "item-2": "Listed source files" });
+    mockCompletionTitles({ "0": "Checked repo status", "1": "Listed source files" });
 
     const result = await generateToolCallTitles({
       cfg: {} satisfies OpenClawConfig,
@@ -88,7 +88,7 @@ describe("generateToolCallTitles", () => {
 
   it("redacts secret-bearing inputs before they reach the utility model", async () => {
     mockPreparedModel();
-    mockCompletionTitles({ "item-1": "Pushed with credentials" });
+    mockCompletionTitles({ "0": "Pushed with credentials" });
     // Assembled so repo secret scanners do not flag a literal token fixture.
     const token = ["ghp", "a1b2c3d4e5f6a1b2c3d4e5f6"].join("_");
 
@@ -112,7 +112,7 @@ describe("generateToolCallTitles", () => {
 
   it("serves repeated items from the SQLite cache without a second completion", async () => {
     mockPreparedModel();
-    mockCompletionTitles({ "item-1": "Checked repo status" });
+    mockCompletionTitles({ "0": "Checked repo status" });
     const params = {
       cfg: {} satisfies OpenClawConfig,
       agentId: AGENT_ID,
@@ -144,7 +144,7 @@ describe("generateToolCallTitles", () => {
 
   it("prepares the canonical utility model ref", async () => {
     mockPreparedModel();
-    mockCompletionTitles({ "item-1": "Checked repo status" });
+    mockCompletionTitles({ "0": "Checked repo status" });
     const cfg = {} satisfies OpenClawConfig;
 
     await generateToolCallTitles({
@@ -170,7 +170,7 @@ describe("generateToolCallTitles", () => {
 
   it("keeps the session auth profile on the utility completion", async () => {
     mockPreparedModel();
-    mockCompletionTitles({ "item-1": "Checked repo status" });
+    mockCompletionTitles({ "0": "Checked repo status" });
     // The resolver may append the agent primary's profile; the session's
     // profile must replace it so preparation cannot pick the wrong credential.
     resolveUtilityModelRefForAgent.mockReturnValue("openai/gpt-test@default");
@@ -190,7 +190,7 @@ describe("generateToolCallTitles", () => {
 
   it("derives utility routing from the session's effective provider", async () => {
     mockPreparedModel();
-    mockCompletionTitles({ "item-1": "Checked repo status" });
+    mockCompletionTitles({ "0": "Checked repo status" });
     const cfg = {} satisfies OpenClawConfig;
 
     await generateToolCallTitles({
@@ -211,7 +211,7 @@ describe("generateToolCallTitles", () => {
 
   it("does not serve cached titles after utility routing is disabled", async () => {
     mockPreparedModel();
-    mockCompletionTitles({ "item-1": "Checked repo status" });
+    mockCompletionTitles({ "0": "Checked repo status" });
     const params = {
       cfg: {} satisfies OpenClawConfig,
       agentId: AGENT_ID,

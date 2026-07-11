@@ -244,8 +244,10 @@ async function generateMissingTitles(params: {
           {
             role: "user",
             content: JSON.stringify({
-              items: params.items.map((item) => ({
-                id: item.id,
+              // Caller ids never reach the model: they are unbounded client
+              // input; local batch indexes are remapped on the way out.
+              items: params.items.map((item, index) => ({
+                id: String(index),
                 tool: item.name,
                 input: item.input,
               })),
@@ -272,12 +274,12 @@ async function generateMissingTitles(params: {
     if (!titles) {
       return generated;
     }
-    for (const item of params.items) {
-      const title = normalizeTitle(titles[item.id]);
+    params.items.forEach((item, index) => {
+      const title = normalizeTitle(titles[String(index)]);
       if (title) {
         generated.set(item.id, title);
       }
-    }
+    });
     return generated;
   } catch (err) {
     logVerbose(`chat-tool-titles: completion failed: ${String(err)}`);

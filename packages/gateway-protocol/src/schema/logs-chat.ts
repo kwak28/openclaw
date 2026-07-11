@@ -54,7 +54,7 @@ export const ChatToolTitlesParamsSchema = Type.Object(
     items: Type.Array(
       Type.Object(
         {
-          id: NonEmptyString,
+          id: Type.String({ minLength: 1, maxLength: 64 }),
           name: Type.String({ minLength: 1, maxLength: 200 }),
           input: Type.String({ minLength: 1, maxLength: 4_000 }),
         },
