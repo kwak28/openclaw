@@ -27,6 +27,7 @@ import { splitTrailingAuthProfile } from "../agents/model-ref-profile.js";
 import { resolveUtilityModelRefForAgent } from "../agents/utility-model.js";
 import type { OpenClawConfig } from "../config/types.openclaw.js";
 import { logVerbose } from "../globals.js";
+import { redactToolPayloadText } from "../logging/redact.js";
 import { executeSqliteQuerySync, getNodeSqliteKysely } from "../infra/kysely-sync.js";
 import type { DB as OpenClawAgentKyselyDatabase } from "../state/openclaw-agent-db.generated.js";
 import {
@@ -68,7 +69,11 @@ function normalizeItems(items: readonly ToolTitleRequestItem[]): ToolTitleReques
     }
     const id = item.id.trim();
     const name = item.name.trim();
-    const input = item.input.slice(0, TOOL_TITLE_INPUT_MAX_CHARS);
+    // Redact before anything downstream (cache key + model prompt): transcript
+    // args can carry raw tokens/signed URLs, and titles must not become a new
+    // secret egress path. Redaction runs in tools mode regardless of logging
+    // config.
+    const input = redactToolPayloadText(item.input.slice(0, TOOL_TITLE_INPUT_MAX_CHARS));
     if (!id || !name || !input.trim() || seen.has(id)) {
       continue;
     }

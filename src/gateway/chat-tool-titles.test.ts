@@ -86,6 +86,30 @@ describe("generateToolCallTitles", () => {
     expect(completeWithPreparedSimpleCompletionModel).toHaveBeenCalledTimes(1);
   });
 
+  it("redacts secret-bearing inputs before they reach the utility model", async () => {
+    mockPreparedModel();
+    mockCompletionTitles({ "item-1": "Pushed with credentials" });
+    // Assembled so repo secret scanners do not flag a literal token fixture.
+    const token = ["ghp", "a1b2c3d4e5f6a1b2c3d4e5f6"].join("_");
+
+    await generateToolCallTitles({
+      cfg: {} satisfies OpenClawConfig,
+      agentId: AGENT_ID,
+      items: [
+        {
+          id: "item-1",
+          name: "bash",
+          input: `curl -H "Authorization: Bearer ${token}" https://api.example.com`,
+        },
+      ],
+    });
+
+    const call = completeWithPreparedSimpleCompletionModel.mock.calls[0]?.[0] as {
+      context: { messages: Array<{ content: string }> };
+    };
+    expect(call.context.messages[0]?.content).not.toContain(token);
+  });
+
   it("serves repeated items from the SQLite cache without a second completion", async () => {
     mockPreparedModel();
     mockCompletionTitles({ "item-1": "Checked repo status" });
