@@ -203,6 +203,22 @@ describe("generateToolCallTitles", () => {
     await expect(generateToolCallTitles(params)).resolves.toEqual({});
   });
 
+  it("fails closed on malformed utility model refs instead of using the primary", async () => {
+    // "openai/" cannot parse; preparation would silently fall back to the
+    // agent primary, violating the no-primary contract for titles.
+    resolveUtilityModelRefForAgent.mockReturnValue("openai/");
+
+    await expect(
+      generateToolCallTitles({
+        cfg: {} satisfies OpenClawConfig,
+        agentId: AGENT_ID,
+        items: [{ id: "item-1", name: "bash", input: "git status --short" }],
+      }),
+    ).resolves.toEqual({});
+    expect(prepareSimpleCompletionModelForAgent).not.toHaveBeenCalled();
+    expect(completeWithPreparedSimpleCompletionModel).not.toHaveBeenCalled();
+  });
+
   it("skips generation when utility routing is disabled or has no default", async () => {
     // Covers both the explicit utilityModel: "" opt-out and providers without
     // a declared small-model default; the resolver returns undefined for both.

@@ -18,6 +18,8 @@ import {
   completeWithPreparedSimpleCompletionModel,
   prepareSimpleCompletionModelForAgent,
 } from "../agents/simple-completion-runtime.js";
+import { DEFAULT_PROVIDER } from "../agents/defaults.js";
+import { parseModelRef } from "../agents/model-selection-normalize.js";
 import { splitTrailingAuthProfile } from "../agents/model-ref-profile.js";
 import { resolveUtilityModelRefForAgent } from "../agents/utility-model.js";
 import type { OpenClawConfig } from "../config/types.openclaw.js";
@@ -308,12 +310,22 @@ export async function generateToolCallTitles(params: {
     );
     return {};
   }
+  // Preparation falls back to the agent primary when a modelRef cannot be
+  // parsed; a malformed explicit utilityModel (e.g. "openai/") must fail
+  // closed instead of billing the primary with tool arguments.
+  const strippedRef = splitTrailingAuthProfile(resolvedRef).model;
+  if (!parseModelRef(strippedRef, params.sessionPrimaryProvider?.trim() || DEFAULT_PROVIDER)) {
+    logVerbose(
+      `chat-tool-titles: utility model ref ${JSON.stringify(resolvedRef)} is malformed; skipping titles`,
+    );
+    return {};
+  }
   // The resolved ref can carry the agent primary's trailing @profile, and an
   // embedded profile outranks preferredProfile during preparation. Rewrite it
   // so a profile-isolated session never bills or leaks through the agent's
   // default credential.
   const modelRef = params.sessionAuthProfile
-    ? `${splitTrailingAuthProfile(resolvedRef).model}@${params.sessionAuthProfile}`
+    ? `${strippedRef}@${params.sessionAuthProfile}`
     : resolvedRef;
   const keysByItemId = new Map(items.map((item) => [item.id, cacheKeyFor(item)] as const));
   const titles = readCachedTitles(params.agentId, keysByItemId);
