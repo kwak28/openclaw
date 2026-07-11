@@ -1,12 +1,15 @@
 /**
  * Cheap-model purpose titles for tool calls shown in the Control UI.
  *
- * Model selection delegates to the canonical utility-model resolver: the
- * configured utilityModel, else the primary provider's declared small-model
- * default (same provider as the session, so no new egress destination), and
- * an explicit empty utilityModel disables titles entirely. Titles never fall
- * through to the (potentially expensive) primary model — callers get an empty
- * result and keep deterministic labels.
+ * Model selection delegates to the canonical utility-model resolver and
+ * follows the platform-wide utilityModel contract: an explicit utilityModel
+ * is an operator decision and may name any provider (exactly like session
+ * titles, thread titles, and narration, which already send bounded session
+ * content there); the AUTO-derived small-model default stays on the session's
+ * own provider so no silent new egress destination appears; and an explicit
+ * empty utilityModel disables titles entirely. Titles never fall through to
+ * the (potentially expensive) primary model — callers get an empty result and
+ * keep deterministic labels.
  *
  * Generated titles cache in the per-agent SQLite database (`cache_entries`,
  * scope below) keyed by a digest of tool name + input, so reopening a session
@@ -295,10 +298,11 @@ export async function generateToolCallTitles(params: {
   }
   // Canonical utility routing decides eligibility BEFORE cache reads: cached
   // titles must not outlive a later `utilityModel: ""` opt-out while the
-  // controlUi toggle stays on. Explicit utilityModel, else the small-model
-  // default declared by the SESSION's effective provider (per-session model
-  // overrides included), so titles stay on the provider the session already
-  // talks to; never the primary model itself.
+  // controlUi toggle stays on. An explicit utilityModel is an operator
+  // decision and may be cross-provider (the documented utility-task contract
+  // shared with session/thread titles and narration); only the AUTO-derived
+  // default is pinned to the SESSION's effective provider (per-session model
+  // overrides included). Never the primary model itself.
   const resolvedRef = resolveUtilityModelRefForAgent({
     cfg: params.cfg,
     agentId: params.agentId,
