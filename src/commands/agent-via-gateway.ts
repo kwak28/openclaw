@@ -122,12 +122,27 @@ const FS_CONSTANTS_WITH_OPTIONAL_OPEN_GUARDS = fsConstants as typeof fsConstants
   O_NONBLOCK?: number;
   O_NOCTTY?: number;
 };
-const MESSAGE_FILE_OPEN_FLAGS =
-  FS_CONSTANTS_WITH_OPTIONAL_OPEN_GUARDS.O_NONBLOCK === undefined
-    ? undefined
-    : fsConstants.O_RDONLY |
-      FS_CONSTANTS_WITH_OPTIONAL_OPEN_GUARDS.O_NONBLOCK |
-      (FS_CONSTANTS_WITH_OPTIONAL_OPEN_GUARDS.O_NOCTTY ?? 0);
+type AgentMessageFileOpenConstants = Pick<typeof fsConstants, "O_RDONLY"> & {
+  O_NONBLOCK?: number;
+  O_NOCTTY?: number;
+};
+
+function resolveAgentMessageFileOpenFlags(
+  platform: NodeJS.Platform,
+  constants: AgentMessageFileOpenConstants,
+): number | undefined {
+  if (constants.O_NONBLOCK === undefined && platform !== "win32") {
+    return undefined;
+  }
+  // Node exposes O_RDONLY but not O_NONBLOCK on Windows; the surrounding stat/fstat checks
+  // still require the path and opened descriptor to identify the same regular file.
+  return constants.O_RDONLY | (constants.O_NONBLOCK ?? 0) | (constants.O_NOCTTY ?? 0);
+}
+
+const MESSAGE_FILE_OPEN_FLAGS = resolveAgentMessageFileOpenFlags(
+  process.platform,
+  FS_CONSTANTS_WITH_OPTIONAL_OPEN_GUARDS,
+);
 const AGENT_CLI_SIGNAL_EXIT_CODES: Record<AgentCliSignal, number> = {
   SIGINT: 130,
   SIGTERM: 143,
@@ -188,6 +203,12 @@ export const agentViaGatewayTesting = {
   },
   setMessageFileReadHookForTests(hook?: AgentMessageFileReadHook): void {
     agentMessageFileReadHookForTests = hook;
+  },
+  resolveMessageFileOpenFlagsForTests(
+    platform: NodeJS.Platform,
+    constants: AgentMessageFileOpenConstants,
+  ): number | undefined {
+    return resolveAgentMessageFileOpenFlags(platform, constants);
   },
 };
 

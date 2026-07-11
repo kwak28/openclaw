@@ -394,6 +394,22 @@ describe("agentCliCommand", () => {
     });
   });
 
+  it("uses read-only flags on Windows when O_NONBLOCK is unavailable", () => {
+    expect(
+      agentViaGatewayTesting.resolveMessageFileOpenFlagsForTests("win32", {
+        O_RDONLY: 17,
+      }),
+    ).toBe(17);
+  });
+
+  it("fails closed outside Windows when O_NONBLOCK is unavailable", () => {
+    expect(
+      agentViaGatewayTesting.resolveMessageFileOpenFlagsForTests("linux", {
+        O_RDONLY: 17,
+      }),
+    ).toBeUndefined();
+  });
+
   it.each(["task.md", " "])("rejects inline and file messages together", async (messageFile) => {
     await expect(
       agentCliCommand(
