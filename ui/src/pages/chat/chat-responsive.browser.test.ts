@@ -1369,6 +1369,92 @@ describeBrowserLayout.concurrent("chat responsive browser layout", () => {
     },
   );
 
+  it("stacks the detail sidebar below the thread in a narrow pane", async () => {
+    const page = await openBrowserPage(900, 700);
+    try {
+      // A 620px pane inside a wide viewport: chat-pane sets the stacked class
+      // when the pane cannot fit chat + detail panel side by side.
+      await page.setContent(
+        `<!doctype html><html><head><style>${readUiCss()}</style></head><body>
+          <div style="width: 620px; height: 600px; display: flex;">
+            <div class="chat-split-container chat-split-container--open chat-split-container--stacked">
+              <div class="chat-main" style="flex: 0 1 60%">
+                <div class="chat-thread" role="log">
+                  <div class="chat-thread-inner">
+                    <div class="chat-group assistant">
+                      <div class="chat-avatar assistant">A</div>
+                      <div class="chat-group-messages">
+                        <div class="chat-bubble"><div class="chat-text">Stacked layout keeps the thread readable.</div></div>
+                      </div>
+                    </div>
+                  </div>
+                </div>
+              </div>
+              <section class="chat-sidebar"><div class="sidebar-panel">Detail panel</div></section>
+            </div>
+          </div>
+        </body></html>`,
+      );
+
+      await expectNoHorizontalOverflow(page);
+      const main = await getRect(page, ".chat-main");
+      const sidebar = await getRect(page, ".chat-sidebar");
+      expect(sidebar.top).toBeGreaterThanOrEqual(main.bottom - 1);
+      expect(Math.abs(sidebar.width - main.width)).toBeLessThanOrEqual(1);
+      expect(sidebar.width).toBeGreaterThanOrEqual(618);
+      expect(sidebar.height).toBeGreaterThanOrEqual(160);
+    } finally {
+      await closeBrowserPage(page);
+    }
+  });
+
+  it("keeps the bottom-docked rail path and summary rows unclipped", async () => {
+    const page = await openBrowserPage(760, 700);
+    try {
+      await page.setContent(
+        `<!doctype html><html><head><style>${readUiCss()}</style></head><body>
+          <div class="chat-workbench chat-workbench--dock-bottom" style="height: 620px;">
+            <div class="chat-workbench__main"></div>
+            <aside class="chat-workspace-rail">
+              <div class="chat-workspace-rail__header">
+                <div class="chat-workspace-rail__title">
+                  <span class="chat-workspace-rail__eyebrow">Session</span>
+                  <strong>Workspace</strong>
+                </div>
+              </div>
+              <div class="chat-workspace-rail__path">/Users/steipete/.openclaw/workspace</div>
+              <div class="chat-workspace-rail__summary">
+                <span>0 changed</span><span>0 read</span><span>0 artifacts</span><span>15 shown</span>
+              </div>
+              <div class="chat-workspace-rail__scroll">
+                <section class="chat-workspace-rail__section">
+                  <div class="chat-workspace-rail__section-title">Project files</div>
+                  ${Array.from(
+                    { length: 12 },
+                    (_value, index) =>
+                      `<div class="chat-workspace-rail__file">notes-file-${index}.md</div>`,
+                  ).join("")}
+                </section>
+              </div>
+            </aside>
+          </div>
+        </body></html>`,
+      );
+
+      const rail = await getRect(page, ".chat-workspace-rail");
+      const railPath = await getRect(page, ".chat-workspace-rail__path");
+      const summary = await getRect(page, ".chat-workspace-rail__summary");
+      // The strip is height-bounded; fixed rows must not shrink below their
+      // content, only the scroll section gives way.
+      expect(rail.height).toBeLessThanOrEqual(237);
+      expect(railPath.height).toBeGreaterThanOrEqual(30);
+      expect(summary.height).toBeGreaterThanOrEqual(20);
+      expect(summary.top).toBeGreaterThanOrEqual(railPath.bottom - 1);
+    } finally {
+      await closeBrowserPage(page);
+    }
+  });
+
   it("keeps short-landscape composer adjunct rows scroll-reachable", async () => {
     const page = await openFixture(568, 320, { composerAttachment: true });
     try {
