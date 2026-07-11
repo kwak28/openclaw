@@ -269,7 +269,6 @@ async function readAgentMessageFile(messageFile: string): Promise<string> {
     try {
       fileStat = await handle.stat();
     } catch {
-      // oxlint-disable-next-line preserve-caught-error -- Raw filesystem causes can expose the caller's message-file path.
       throw new Error("Unable to read message file.");
     }
     if (!fileStat.isFile()) {
