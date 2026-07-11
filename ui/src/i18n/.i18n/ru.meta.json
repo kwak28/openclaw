@@ -1,10 +1,10 @@
 {
   "fallbackKeys": [],
-  "generatedAt": "2026-07-11T00:42:16.580Z",
+  "generatedAt": "2026-07-11T00:46:33.031Z",
   "locale": "ru",
   "model": "gpt-5.5",
   "provider": "openai",
-  "sourceHash": "fd0cb7f960d0960fe8865594eb2227664f0aa3a3afe85991b6486135620912fe",
+  "sourceHash": "ad7c93d56e6a83f6f5ab5271b0fd2d10f77e4fd513f14e5ad005974a40d06343",
   "totalKeys": 2033,
   "translatedKeys": 2033,
   "workflow": 1
