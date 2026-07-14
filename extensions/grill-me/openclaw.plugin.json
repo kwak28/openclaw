@@ -1,0 +1,14 @@
+{
+  "id": "grill-me",
+  "enabledByDefault": true,
+  "activation": {
+    "onStartup": true
+  },
+  "name": "Grill Me",
+  "description": "Runs a session-scoped one-question interview loop with final-output guardrails.",
+  "configSchema": {
+    "type": "object",
+    "additionalProperties": false,
+    "properties": {}
+  }
+}
