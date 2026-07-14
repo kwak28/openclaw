@@ -8,6 +8,7 @@ import {
   validatePluginApprovalRequestParams,
   validatePluginApprovalResolveParams,
 } from "../../../packages/gateway-protocol/src/index.js";
+import { appendAutomationApprovalDecision } from "../../infra/automation-ledger.js";
 import type { ExecApprovalForwarder } from "../../infra/exec-approval-forwarder.js";
 import type { PluginApprovalRequestPayload } from "../../infra/plugin-approvals.js";
 import {
@@ -201,6 +202,23 @@ export function createPluginApprovalHandlers(
         forwardResolved: (resolvedEvent) =>
           opts?.forwarder?.handlePluginApprovalResolved?.(resolvedEvent),
         forwardResolvedErrorLabel: "plugin approvals: forward resolve failed",
+        extraResolvedHandlers: [
+          {
+            run: async (_resolvedEvent, resolution) => {
+              await appendAutomationApprovalDecision({
+                kind: "plugin",
+                approvalId: resolution.approvalId,
+                decision: resolution.decision,
+                resolvedBy: resolution.resolvedBy,
+                request: resolution.snapshot.request,
+                createdAtMs: resolution.snapshot.createdAtMs,
+                expiresAtMs: resolution.snapshot.expiresAtMs,
+                nowMs: resolution.nowMs,
+              });
+            },
+            errorLabel: "plugin approvals: automation ledger append failed",
+          },
+        ],
       });
     },
   };

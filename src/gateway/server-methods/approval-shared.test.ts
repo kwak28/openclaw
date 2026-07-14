@@ -1355,4 +1355,59 @@ describe("handlePendingApprovalRequest", () => {
       { dropIfSlow: true },
     );
   });
+
+  it("runs resolution follow-ups exactly once with the original approval timestamps", async () => {
+    const manager = new ExecApprovalManager<{ command: string }>();
+    const record = manager.create({ command: "echo ok" }, 60_000, "approval-follow-up");
+    void manager.register(record, 60_000);
+    const followUp = vi.fn();
+    const context = {
+      broadcast: vi.fn(),
+      broadcastToConnIds: vi.fn(),
+    } as unknown as GatewayRequestContext;
+
+    const resolveOnce = async (respond: ReturnType<typeof vi.fn>) =>
+      await handleApprovalResolve({
+        manager,
+        inputId: record.id,
+        decision: "allow-once",
+        respond,
+        context,
+        client: null,
+        resolvedEventName: "exec.approval.resolved",
+        buildResolvedEvent: ({ approvalId, decision, snapshot }) => ({
+          id: approvalId,
+          decision,
+          request: snapshot.request,
+        }),
+        extraResolvedHandlers: [
+          {
+            run: followUp,
+            errorLabel: "test follow-up failed",
+          },
+        ],
+      });
+
+    const firstRespond = vi.fn();
+    await resolveOnce(firstRespond);
+    expect(firstRespond).toHaveBeenCalledWith(true, { ok: true }, undefined);
+    expect(followUp).toHaveBeenCalledTimes(1);
+    expect(followUp).toHaveBeenCalledWith(
+      expect.objectContaining({ id: record.id, decision: "allow-once" }),
+      expect.objectContaining({
+        approvalId: record.id,
+        decision: "allow-once",
+        snapshot: expect.objectContaining({
+          createdAtMs: record.createdAtMs,
+          expiresAtMs: record.expiresAtMs,
+        }),
+        nowMs: expect.any(Number),
+      }),
+    );
+
+    const retryRespond = vi.fn();
+    await resolveOnce(retryRespond);
+    expect(retryRespond).toHaveBeenCalledWith(true, { ok: true }, undefined);
+    expect(followUp).toHaveBeenCalledTimes(1);
+  });
 });

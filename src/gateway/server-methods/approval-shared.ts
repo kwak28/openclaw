@@ -82,6 +82,14 @@ type ApprovalRecordLookupResult<TPayload> =
       response: PendingApprovalLookupError;
     };
 
+type ApprovalResolvedFollowUpContext<TPayload> = {
+  approvalId: string;
+  decision: ExecApprovalDecision;
+  resolvedBy: string | null;
+  snapshot: ExecApprovalRecord<TPayload>;
+  nowMs: number;
+};
+
 function isPromiseLike<T>(value: T | Promise<T>): value is Promise<T> {
   return typeof value === "object" && value !== null && "then" in value;
 }
@@ -575,7 +583,10 @@ export async function handleApprovalResolve<TPayload, TResolvedEvent extends obj
   forwardResolved?: (event: TResolvedEvent) => Promise<void> | void;
   forwardResolvedErrorLabel?: string;
   extraResolvedHandlers?: Array<{
-    run: (event: TResolvedEvent) => Promise<void> | void;
+    run: (
+      event: TResolvedEvent,
+      resolution: ApprovalResolvedFollowUpContext<TPayload>,
+    ) => Promise<void> | void;
     errorLabel: string;
   }>;
 }): Promise<void> {
@@ -641,13 +652,14 @@ export async function handleApprovalResolve<TPayload, TResolvedEvent extends obj
     return;
   }
 
-  const resolvedEvent = params.buildResolvedEvent({
+  const resolution = {
     approvalId: resolved.approvalId,
     decision: params.decision,
     resolvedBy,
     snapshot: resolved.snapshot,
     nowMs: Date.now(),
-  });
+  } satisfies ApprovalResolvedFollowUpContext<TPayload>;
+  const resolvedEvent = params.buildResolvedEvent(resolution);
   const resolvedEventConnIds = resolveApprovalRequestRecipientConnIds({
     context: params.context,
     record: resolved.snapshot,
@@ -676,15 +688,20 @@ export async function handleApprovalResolve<TPayload, TResolvedEvent extends obj
   ].filter(
     (
       entry,
-    ): entry is { run: (event: TResolvedEvent) => Promise<void> | void; errorLabel: string } =>
-      Boolean(entry),
+    ): entry is {
+      run: (
+        event: TResolvedEvent,
+        resolution: ApprovalResolvedFollowUpContext<TPayload>,
+      ) => Promise<void> | void;
+      errorLabel: string;
+    } => Boolean(entry),
   );
 
   // Resolution has already been recorded and broadcast; follow-up hooks are
   // best-effort so a plugin/channel forwarding failure cannot reopen it.
   for (const followUp of followUps) {
     try {
-      await followUp.run(resolvedEvent);
+      await followUp.run(resolvedEvent, resolution);
     } catch (err) {
       params.context.logGateway?.error?.(`${followUp.errorLabel}: ${String(err)}`);
     }

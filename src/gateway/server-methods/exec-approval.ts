@@ -11,6 +11,7 @@ import {
   validateExecApprovalResolveParams,
 } from "../../../packages/gateway-protocol/src/index.js";
 import { resolveExecCommandHighlighting } from "../../config/exec-command-highlighting.js";
+import { appendAutomationApprovalDecision } from "../../infra/automation-ledger.js";
 import { resolveCommandAnalysisSummaryForDisplay } from "../../infra/command-analysis/explain.js";
 import {
   resolveExecApprovalCommandDisplay,
@@ -98,6 +99,7 @@ export function createExecApprovalHandlers(
   manager: ExecApprovalManager,
   opts?: { forwarder?: ExecApprovalForwarder; iosPushDelivery?: ExecApprovalIosPushDelivery },
 ): GatewayRequestHandlers {
+  const handleIosPushResolved = opts?.iosPushDelivery?.handleResolved?.bind(opts.iosPushDelivery);
   return {
     "exec.approval.get": async ({ params, respond, client }) => {
       if (!validateExecApprovalGetParams(params)) {
@@ -506,14 +508,33 @@ export function createExecApprovalHandlers(
           }) satisfies ExecApprovalResolved,
         forwardResolved: (resolvedEvent) => opts?.forwarder?.handleResolved(resolvedEvent),
         forwardResolvedErrorLabel: "exec approvals: forward resolve failed",
-        extraResolvedHandlers: opts?.iosPushDelivery?.handleResolved
-          ? [
-              {
-                run: (resolvedEvent) => opts.iosPushDelivery!.handleResolved!(resolvedEvent),
-                errorLabel: "exec approvals: iOS push resolve failed",
-              },
-            ]
-          : undefined,
+        extraResolvedHandlers: [
+          {
+            run: async (_resolvedEvent, resolution) => {
+              await appendAutomationApprovalDecision({
+                kind: "exec",
+                approvalId: resolution.approvalId,
+                decision: resolution.decision,
+                resolvedBy: resolution.resolvedBy,
+                request: resolution.snapshot.request,
+                createdAtMs: resolution.snapshot.createdAtMs,
+                expiresAtMs: resolution.snapshot.expiresAtMs,
+                nowMs: resolution.nowMs,
+              });
+            },
+            errorLabel: "exec approvals: automation ledger append failed",
+          },
+          ...(handleIosPushResolved
+            ? [
+                {
+                  run: async (resolvedEvent: ExecApprovalResolved) => {
+                    await handleIosPushResolved(resolvedEvent);
+                  },
+                  errorLabel: "exec approvals: iOS push resolve failed",
+                },
+              ]
+            : []),
+        ],
       });
     },
   };
