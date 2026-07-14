@@ -1,0 +1,30 @@
+{
+  "id": "feedback-loop",
+  "activation": {
+    "onStartup": false
+  },
+  "enabledByDefault": false,
+  "name": "Feedback Loop",
+  "description": "Session-owned TaskFlow tools for revision-checked direction and result approval workflows.",
+  "contracts": {
+    "tools": [
+      "feedback-request",
+      "feedback-direction",
+      "feedback-result",
+      "feedback-revision",
+      "feedback-document"
+    ]
+  },
+  "toolMetadata": {
+    "feedback-request": { "optional": true },
+    "feedback-direction": { "optional": true },
+    "feedback-result": { "optional": true },
+    "feedback-revision": { "optional": true },
+    "feedback-document": { "optional": true }
+  },
+  "configSchema": {
+    "type": "object",
+    "additionalProperties": false,
+    "properties": {}
+  }
+}
