@@ -11,7 +11,7 @@ import {
   handlePendingApprovalRequest,
   isApprovalRecordVisibleToClient,
 } from "./approval-shared.js";
-import type { GatewayClient, GatewayRequestContext } from "./types.js";
+import type { GatewayClient, GatewayRequestContext, RespondFn } from "./types.js";
 
 const hasApprovalTurnSourceRouteMock = vi.hoisted(() => vi.fn(() => true));
 
@@ -1366,7 +1366,7 @@ describe("handlePendingApprovalRequest", () => {
       broadcastToConnIds: vi.fn(),
     } as unknown as GatewayRequestContext;
 
-    const resolveOnce = async (respond: ReturnType<typeof vi.fn>) =>
+    const resolveOnce = async (respond: RespondFn) =>
       await handleApprovalResolve({
         manager,
         inputId: record.id,
