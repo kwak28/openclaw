@@ -41,6 +41,16 @@
       - any-glob-to-any-file:
           - "extensions/logbook/**"
           - "docs/plugins/logbook.md"
+"plugin: feedback-loop":
+  - changed-files:
+      - any-glob-to-any-file:
+          - "extensions/feedback-loop/**"
+          - "docs/plugins/feedback-loop.md"
+"plugin: grill-me":
+  - changed-files:
+      - any-glob-to-any-file:
+          - "extensions/grill-me/**"
+          - "docs/plugins/grill-me.md"
 "plugin: google-meet":
   - changed-files:
       - any-glob-to-any-file:

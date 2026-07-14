@@ -5529,6 +5529,21 @@ Do not edit it by hand; run `pnpm docs:map:gen`.
   - H2: Bundled plugins
   - H2: Legacy cleanup
 
+## plugins/feedback-loop.md
+
+- Route: /plugins/feedback-loop
+- Headings:
+  - H2: Enable the plugin
+  - H2: Workflow
+  - H2: Tools
+  - H2: Approval behavior
+  - H2: Document worker
+  - H2: Security boundaries
+  - H2: Troubleshooting
+  - H3: Revision conflict
+  - H3: Approval gateway unavailable
+  - H3: Document review requires revision
+
 ## plugins/google-meet.md
 
 - Route: /plugins/google-meet
@@ -5566,6 +5581,14 @@ Do not edit it by hand; run `pnpm docs:map:gen`.
   - H3: Twilio call starts but never enters the meeting
   - H2: Notes
   - H2: Related
+
+## plugins/grill-me.md
+
+- Route: /plugins/grill-me
+- Headings:
+  - H2: Commands
+  - H2: Reply behavior
+  - H2: Scope and limitations
 
 ## plugins/hooks.md
 

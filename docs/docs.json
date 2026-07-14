@@ -1283,6 +1283,8 @@
                   "plugins/codex-supervision",
                   "plugins/codex-native-plugins",
                   "plugins/codex-computer-use",
+                  "plugins/feedback-loop",
+                  "plugins/grill-me",
                   "plugins/logbook",
                   "plugins/google-meet",
                   "plugins/workboard",

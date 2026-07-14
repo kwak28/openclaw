@@ -1450,5 +1450,13 @@
   {
     "source": "openclaw nodes approve",
     "target": "openclaw nodes approve"
+  },
+  {
+    "source": "Feedback Loop plugin",
+    "target": "Feedback Loop 插件"
+  },
+  {
+    "source": "Grill Me plugin",
+    "target": "Grill Me 插件"
   }
 ]
